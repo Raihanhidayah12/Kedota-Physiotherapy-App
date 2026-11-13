@@ -1114,7 +1114,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
               OutlinedButton.icon(
                 onPressed: _isUploading ? null : _pickAndUploadPhoto,
                 icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                label: const Text('Unggah Foto'),
+                label: Text(t(context, 'uploadPhotoBtn')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: _c700,
                   side: const BorderSide(color: _c700, width: 1.5),
@@ -1132,8 +1132,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'PNG/JPG maksimal 2MB',
+              Text(
+                t(context, 'photoFormatMax2Mb'),
                 style: TextStyle(fontSize: 11, color: _ink3),
               ),
             ],

@@ -265,8 +265,8 @@ class _GoogleCreatePinScreenState extends State<GoogleCreatePinScreen>
                               padding: const EdgeInsets.symmetric(horizontal: 28),
                               child: Text(
                                 _isConfirming
-                                    ? 'Silakan masukkan kembali 6 digit PIN Anda untuk konfirmasi.'
-                                    : 'Silakan buat 6 digit PIN Anda terlebih dahulu untuk melanjutkan.',
+                                    ? t(context, 'confirmPinSubtitle')
+                                    : t(context, 'createPinSubtitle'),
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   fontSize: 15.5,
@@ -281,10 +281,10 @@ class _GoogleCreatePinScreenState extends State<GoogleCreatePinScreen>
 
                             // ERROR TEKS (PIN MISMATCH)
                             if (_isPinError)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 12),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
                                 child: Text(
-                                  'PIN tidak sesuai silakan coba lagi.',
+                                  t(context, 'pinMismatchError'),
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,

@@ -22,10 +22,16 @@ final appLanguagePreferenceNotifier =
 /// Defaults to Indonesian if not English.
 AppLanguage getDeviceLanguage() {
   try {
-    final deviceLocale = PlatformDispatcher.instance.locale;
-    if (deviceLocale.languageCode.toLowerCase() == 'en') {
-      return AppLanguage.en;
+    final locales = PlatformDispatcher.instance.locales;
+    for (final locale in locales) {
+      final code = locale.languageCode.toLowerCase();
+      if (code == 'en') return AppLanguage.en;
+      if (code == 'id' || code == 'in') return AppLanguage.id;
     }
+    final deviceLocale = PlatformDispatcher.instance.locale;
+    final code = deviceLocale.languageCode.toLowerCase();
+    if (code == 'en') return AppLanguage.en;
+    if (code == 'id' || code == 'in') return AppLanguage.id;
   } catch (e) {
     debugPrint('getDeviceLanguage error: $e');
   }
@@ -929,6 +935,30 @@ const _translations = {
     'dailyTaskReminderTitle': 'Daily Exercise Reminder',
     'dailyTaskReminderBody':
         'You have {count} independent tasks remaining today. Take a few minutes to complete them!',
+    'fieldRequired': 'Please fill this in',
+    'termsAgreement': 'I agree to the applicable terms and conditions.',
+    'createPinSubtitle': 'Please create your 6-digit PIN to continue.',
+    'confirmPinSubtitle': 'Please re-enter your 6-digit PIN to confirm.',
+    'pinMismatchError': 'PIN does not match, please try again.',
+    'pasteOtp': 'Paste OTP',
+    'otpClipboardPasted': 'OTP {code} automatically pasted from clipboard',
+    'verifyDobTitle': 'Verify Date of Birth',
+    'newPinCreatedTitle': 'New PIN Successfully Created',
+    'newPinRedirectDesc':
+        'You will be redirected to the sign in page in 3 seconds to try your new PIN!',
+    'tooManyAttemptsTryTomorrow':
+        'Too many failed attempts. Please try again tomorrow.',
+    'tooManyAttempts3xTryTomorrow':
+        'Too many failed attempts (3x). Please try again tomorrow.',
+    'otpMustBe6Digits': 'OTP must be 6 digits',
+    'otpInvalidOrExpired': 'Invalid or expired OTP. Please resend OTP.',
+    'failedToSendOtp': 'Failed to send OTP: {error}',
+    'uploadPhotoBtn': 'Upload Photo',
+    'photoFormatMax2Mb': 'PNG/JPG max 2MB',
+    'notifPermissionBlockedInSettings':
+        'Notification permission blocked in phone settings',
+    'googleMapsOpenFailed': 'Unable to open Google Maps.',
+    'cardNameHint': 'NAME AS PRINTED ON CARD',
     'notifEmailTitle': 'News via Email',
     'notifEmailSubtitle': 'We will send health articles to your email.',
 
@@ -1920,6 +1950,33 @@ Device information, application activity logs, and usage data for security and s
     'dailyTaskReminderTitle': 'Pengingat Latihan Mandiri',
     'dailyTaskReminderBody':
         'Masih ada {count} tugas latihan mandiri yang belum selesai hari ini. Yuk luangkan waktu sebentar!',
+    'fieldRequired': 'Isi Terlebih Dahulu',
+    'termsAgreement': 'Saya setuju dengan syarat dan ketentuan yang berlaku.',
+    'createPinSubtitle':
+        'Silakan buat 6 digit PIN Anda terlebih dahulu untuk melanjutkan.',
+    'confirmPinSubtitle':
+        'Silakan masukkan kembali 6 digit PIN Anda untuk konfirmasi.',
+    'pinMismatchError': 'PIN tidak sesuai silakan coba lagi.',
+    'pasteOtp': 'Tempel OTP',
+    'otpClipboardPasted': 'OTP {code} terinput otomatis dari clipboard',
+    'verifyDobTitle': 'Verifikasi Tanggal Lahir',
+    'newPinCreatedTitle': 'PIN Baru Berhasil Dibuat',
+    'newPinRedirectDesc':
+        'Anda akan diarahkan ke halaman login dalam 3 detik untuk mencoba PIN Anda!',
+    'tooManyAttemptsTryTomorrow':
+        'Terlalu banyak percobaan gagal. Silakan coba lagi besok.',
+    'tooManyAttempts3xTryTomorrow':
+        'Terlalu banyak percobaan gagal (3x). Silakan coba lagi besok.',
+    'otpMustBe6Digits': 'OTP harus 6 digit',
+    'otpInvalidOrExpired':
+        'OTP tidak valid atau sudah kadaluarsa. Kirim ulang OTP.',
+    'failedToSendOtp': 'Gagal mengirim OTP: {error}',
+    'uploadPhotoBtn': 'Unggah Foto',
+    'photoFormatMax2Mb': 'PNG/JPG maksimal 2MB',
+    'notifPermissionBlockedInSettings':
+        'Izin notifikasi diblokir di pengaturan HP',
+    'googleMapsOpenFailed': 'Google Maps tidak dapat dibuka.',
+    'cardNameHint': 'NAMA SESUAI KARTU',
     'notifEmailTitle': 'Update Berita via Email',
     'notifEmailSubtitle':
         'Kami akan mengirimkan artikel kesehatan ke email Anda.',

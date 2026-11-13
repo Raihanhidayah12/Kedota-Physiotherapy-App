@@ -170,7 +170,7 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('OTP $code terinput otomatis dari clipboard'),
+              content: Text(t(context, 'otpClipboardPasted').replaceAll('{code}', code)),
               duration: const Duration(seconds: 2),
               behavior: SnackBarBehavior.floating,
             ),
@@ -1106,11 +1106,11 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Icon(Icons.content_paste_rounded, size: 16, color: _c500),
+                  children: [
+                      const Icon(Icons.content_paste_rounded, size: 16, color: _c500),
                     SizedBox(width: 6),
                     Text(
-                      'Tempel OTP',
+                      t(context, 'pasteOtp'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,

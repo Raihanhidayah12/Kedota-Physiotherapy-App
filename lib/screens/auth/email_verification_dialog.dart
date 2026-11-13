@@ -124,7 +124,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog>
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('OTP $code terinput otomatis dari clipboard'),
+              content: Text(t(context, 'otpClipboardPasted').replaceAll('{code}', code)),
               duration: const Duration(seconds: 2),
               behavior: SnackBarBehavior.floating,
             ),
@@ -149,7 +149,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog>
       setState(() {
         _isLockedOut = true;
         _isError = true;
-        _errorMsg = 'Terlalu banyak percobaan gagal. Silakan coba lagi besok.';
+        _errorMsg = t(context, 'tooManyAttemptsTryTomorrow');
       });
     }
   }
@@ -163,7 +163,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog>
         _lockoutUntil = DateTime.now().add(const Duration(days: 1));
         _isError = true;
         _errorMsg =
-            'Terlalu banyak percobaan gagal (3x). Silakan coba lagi besok.';
+            t(context, 'tooManyAttempts3xTryTomorrow');
       });
       _clearBoxes();
     }
@@ -224,7 +224,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog>
       setState(() {
         _isLoading = false;
         _isError = true;
-        _errorMsg = 'Gagal mengirim OTP: $e';
+        _errorMsg = t(context, 'failedToSendOtp').replaceAll('{error}', e.toString());
       });
     }
   }
@@ -253,7 +253,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog>
     if (otp.length != 6) {
       setState(() {
         _isError = true;
-        _errorMsg = 'OTP harus 6 digit';
+        _errorMsg = t(context, 'otpMustBe6Digits');
       });
       return;
     }
@@ -297,7 +297,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog>
               _isLoading = false;
               if (!_isLockedOut) {
                 _isError = true;
-                _errorMsg = 'OTP tidak valid atau sudah kadaluarsa. Kirim ulang OTP.';
+                _errorMsg = t(context, 'otpInvalidOrExpired');
               }
             });
             _clearBoxes();
@@ -525,11 +525,11 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog>
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(Icons.content_paste_rounded, size: 16, color: _c500),
+                    children: [
+                      const Icon(Icons.content_paste_rounded, size: 16, color: _c500),
                       SizedBox(width: 6),
                       Text(
-                        'Tempel OTP',
+                        t(context, 'pasteOtp'),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,

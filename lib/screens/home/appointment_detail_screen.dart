@@ -1058,65 +1058,62 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
   // ── Bottom bar ────────────────────────────────────────────────────────────
   Widget? _buildBottomBar() {
     if (_isMendatang) {
-      return SizedBox(
-        height: 76,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-            child: Row(
-              children: [
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: _bottomBtn(
+                  label: t(context, 'upcomingAppointmentButton'),
+                  color: _canReschedule ? _c500 : _ink3,
+                  onTap: _canReschedule
+                      ? _openReschedule
+                      : () => _showRescheduleUnavailable(),
+                ),
+              ),
+              if (_hasOutstandingPayment) ...[
+                const SizedBox(width: 10),
                 Expanded(
                   child: _bottomBtn(
-                    label: t(context, 'upcomingAppointmentButton'),
-                    color: _canReschedule ? _c500 : _ink3,
-                    onTap: _canReschedule
-                        ? _openReschedule
-                        : () => _showRescheduleUnavailable(),
+                    label: t(context, 'settlePayment'),
+                    color: _c700,
+                    onTap: _openPayment,
                   ),
                 ),
-                if (_hasOutstandingPayment) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _bottomBtn(
-                      label: t(context, 'settlePayment'),
-                      color: _c700,
-                      onTap: _openPayment,
-                    ),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       );
     }
     if (_isBatasWaktu) {
       if (_isEffectivelyDepositForfeited) return null;
-      return SizedBox(
-        height: 76,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-            child: Row(
-              children: [
-                if (_canReschedule)
-                  Expanded(
-                    child: _bottomBtn(
-                      label: t(context, 'rescheduleAppointmentButton'),
-                      color: _c500,
-                      onTap: _openReschedule,
-                    ),
-                  ),
-                const SizedBox(width: 12),
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: Row(
+            children: [
+              if (_canReschedule) ...[
                 Expanded(
                   child: _bottomBtn(
-                    label: t(context, 'contactCustomerService'),
-                    color: const Color(0xFF5B5FC8),
-                    onTap: _contactCustomerService,
+                    label: t(context, 'rescheduleAppointmentButton'),
+                    color: _c500,
+                    onTap: _openReschedule,
                   ),
                 ),
+                const SizedBox(width: 12),
               ],
-            ),
+              Expanded(
+                child: _bottomBtn(
+                  label: t(context, 'contactCustomerService'),
+                  color: const Color(0xFF5B5FC8),
+                  onTap: _contactCustomerService,
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -1188,6 +1185,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
       alignment: Alignment.center,
       child: Text(
         label,
+        textAlign: TextAlign.center,
         style: const TextStyle(
           color: Colors.white,
           fontSize: 14,

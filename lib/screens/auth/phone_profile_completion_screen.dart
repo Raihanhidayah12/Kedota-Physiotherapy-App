@@ -188,7 +188,7 @@ class _PhoneProfileCompletionScreenState
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: Text(
-              errorMessage ?? 'Isi Terlebih Dahulu',
+              errorMessage ?? t(context, 'fieldRequired'),
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
@@ -280,19 +280,19 @@ class _PhoneProfileCompletionScreenState
                     ),
                     const SizedBox(height: 16),
                     _buildFieldLabel(
-                      'Nama Lengkap',
+                      t(context, 'fullName'),
                       isError: _isNameError,
                       required: false,
                     ),
                     const SizedBox(height: 6),
                     _signupTextInput(
                       controller: _nameController,
-                      hint: 'Masukkan Nama Lengkap',
+                      hint: t(context, 'fullNameHint'),
                       hasError: _isNameError,
                     ),
                     const SizedBox(height: 16),
                     _buildFieldLabel(
-                      'Jenis Kelamin',
+                      t(context, 'gender'),
                       isError: _isGenderError,
                       required: false,
                     ),
@@ -316,7 +316,7 @@ class _PhoneProfileCompletionScreenState
                     ),
                     const SizedBox(height: 16),
                     _buildFieldLabel(
-                      'Tanggal Lahir',
+                      t(context, 'birthDate'),
                       isError: _isDobError,
                       required: false,
                     ),
@@ -378,7 +378,7 @@ class _PhoneProfileCompletionScreenState
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _buildFieldLabel('Nomor Telepon', required: false),
+                    _buildFieldLabel(t(context, 'phoneLabel'), required: false),
                     const SizedBox(height: 6),
                     Container(
                       height: 48,
@@ -422,9 +422,9 @@ class _PhoneProfileCompletionScreenState
                           ),
                         ),
                         const SizedBox(width: 8),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Saya setuju dengan syarat dan ketentuan yang berlaku.',
+                            t(context, 'termsAgreement'),
                             style: TextStyle(
                               fontSize: 12,
                               color: Color(0xFF64748B),

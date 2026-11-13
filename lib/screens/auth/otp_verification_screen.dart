@@ -141,7 +141,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('OTP $code terinput otomatis dari clipboard'),
+              content: Text(t(context, 'otpClipboardPasted').replaceAll('{code}', code)),
               duration: const Duration(seconds: 2),
               behavior: SnackBarBehavior.floating,
             ),
@@ -580,11 +580,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
-                                    children: const [
-                                      Icon(Icons.content_paste_rounded, size: 16, color: Color(0xFF00A79D)),
+                                    children: [
+                      const Icon(Icons.content_paste_rounded, size: 16, color: Color(0xFF00A79D)),
                                       SizedBox(width: 6),
                                       Text(
-                                        'Tempel OTP',
+                                        t(context, 'pasteOtp'),
                                         style: TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,

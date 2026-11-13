@@ -210,7 +210,7 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen>
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('OTP $code terinput otomatis dari clipboard'),
+              content: Text(t(context, 'otpClipboardPasted').replaceAll('{code}', code)),
               duration: const Duration(seconds: 2),
               behavior: SnackBarBehavior.floating,
             ),
@@ -476,11 +476,11 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(Icons.content_paste_rounded, size: 16, color: Color(0xFF00A79D)),
+                    children: [
+                      const Icon(Icons.content_paste_rounded, size: 16, color: Color(0xFF00A79D)),
                       SizedBox(width: 6),
                       Text(
-                        'Tempel OTP',
+                        t(context, 'pasteOtp'),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -1003,7 +1003,7 @@ class _BirthDateVerificationScreenState
     if (_selectedBirthDate == null) {
       setState(() {
         _isDobError = true;
-        _dobErrorMessage = 'Isi Terlebih Dahulu';
+        _dobErrorMessage = t(context, 'fieldRequired');
       });
       return;
     }
@@ -1062,8 +1062,8 @@ class _BirthDateVerificationScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Verifikasi Tanggal Lahir',
+              Text(
+                t(context, 'verifyDobTitle'),
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
@@ -1092,8 +1092,8 @@ class _BirthDateVerificationScreenState
                     ),
                   ),
                 ),
-              const Text(
-                'Tanggal Lahir',
+              Text(
+                t(context, 'birthDate'),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -1693,8 +1693,8 @@ class _PinResetSuccessScreenState extends State<PinResetSuccessScreen> {
                 const SizedBox(height: 32),
 
                 // Title
-                const Text(
-                  'PIN Baru Berhasil Dibuat',
+                Text(
+                  t(context, 'newPinCreatedTitle'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 20,
@@ -1705,8 +1705,8 @@ class _PinResetSuccessScreenState extends State<PinResetSuccessScreen> {
                 const SizedBox(height: 12),
 
                 // Subtitle
-                const Text(
-                  'Anda akan diarahkan ke halaman login dalam 3 detik untuk mencoba PIN Anda!',
+                Text(
+                  t(context, 'newPinRedirectDesc'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,

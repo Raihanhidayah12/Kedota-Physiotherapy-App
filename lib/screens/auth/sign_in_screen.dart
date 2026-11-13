@@ -403,7 +403,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                     padding: const EdgeInsets.only(bottom: 2),
                                     child: Text(
                                       _phoneController.text.trim().isEmpty
-                                          ? 'Isi Terlebih Dahulu'
+                                          ? t(context, 'fieldRequired')
                                           : t(context, 'validPhoneError'),
                                       style: const TextStyle(
                                         fontSize: 11,

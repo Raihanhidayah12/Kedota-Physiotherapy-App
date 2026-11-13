@@ -397,7 +397,7 @@ class _NotificationPreferencesScreenState
                     title: t(context, 'notifPushTitle'),
                     subtitle: _systemPermissionGranted
                         ? t(context, 'notifPushSubtitle')
-                        : 'Izin notifikasi diblokir di pengaturan HP',
+                        : t(context, 'notifPermissionBlockedInSettings'),
                     value: effectivePushOn,
                     onChanged: _handlePushToggle,
                   ),
