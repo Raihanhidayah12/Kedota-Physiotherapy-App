@@ -9,12 +9,12 @@ import '../../services/supabase_auth_service.dart';
 import '../../widgets/custom_bottom_sheet.dart';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
-const _c700 = Color(0xFF007F78);
-const _c500 = Color(0xFF00A79D);
-const _c100 = Color(0xFFD4F5F3);
-const _bg = Color(0xFFF0F7F7);
-const _ink = Color(0xFF0E2C2F);
-const _ink3 = Color(0xFF8AA8AC);
+const _primaryTeal = Color(0xFF00A79D);
+const _bg = Color(0xFFF8F9FA);
+const _ink = Color(0xFF1E293B);
+const _subText = Color(0xFF334155);
+const _dotInactive = Color(0xFFE2E8F0);
+const _errorColor = Color(0xFFEF4444);
 
 class ChangePinScreen extends StatefulWidget {
   /// Phone nomor user yang sedang login (diambil dari profil).
@@ -50,20 +50,15 @@ class _ChangePinScreenState extends State<ChangePinScreen>
 
   late final AnimationController _enterCtrl;
   late final Animation<double> _fade;
-  late final Animation<Offset> _slide;
 
   @override
   void initState() {
     super.initState();
     _enterCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 350),
     );
     _fade = CurvedAnimation(parent: _enterCtrl, curve: Curves.easeOut);
-    _slide = Tween<Offset>(
-      begin: const Offset(0, 0.04),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _enterCtrl, curve: Curves.easeOutCubic));
     _enterCtrl.forward();
     _restoreNewPinCooldown();
   }
@@ -96,17 +91,29 @@ class _ChangePinScreenState extends State<ChangePinScreen>
     _ => _confirmPin,
   };
 
-  String get _stepTitle => switch (_step) {
-    0 => t(context, 'enterPin'),
-    1 => t(context, 'createNewPin'),
-    _ => t(context, 'confirmNewPin'),
+  String get _stepSubtitle => switch (_step) {
+    0 => t(context, 'changePinOldSubtitle'),
+    1 => t(context, 'changePinNewSubtitle'),
+    _ => t(context, 'changePinConfirmSubtitle'),
   };
 
-  String get _stepDesc => switch (_step) {
-    0 => t(context, 'enterPinDesc'),
-    1 => t(context, 'createNewPinDesc'),
-    _ => t(context, 'confirmPinDesc'),
-  };
+  void _handleBack() {
+    if (_step > 0) {
+      setState(() {
+        _isPinError = false;
+        _newPinErrorMessage = null;
+        if (_step == 2) {
+          _step = 1;
+          _confirmPin = '';
+        } else if (_step == 1) {
+          _step = 0;
+          _newPin = '';
+        }
+      });
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
 
   // ── numpad handler ────────────────────────────────────────────────────────
   void _onKey(String val) {
@@ -365,225 +372,189 @@ class _ChangePinScreenState extends State<ChangePinScreen>
   // ── build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: _ink,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.of(context).pop(),
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handleBack();
+      },
+      child: Scaffold(
+        backgroundColor: _bg,
+        appBar: AppBar(
+          backgroundColor: _bg,
+          foregroundColor: _ink,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          centerTitle: true,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back, color: _ink),
+            onPressed: _handleBack,
+          ),
+          title: Text(
+            t(context, 'changePinTitle'),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: _ink,
+            ),
+          ),
         ),
-      ),
-      body: FadeTransition(
-        opacity: _fade,
-        child: SlideTransition(position: _slide, child: _buildBody()),
+        body: SafeArea(
+          child: FadeTransition(
+            opacity: _fade,
+            child: _buildBody(),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildStepBadge() => Container(
-    margin: const EdgeInsets.symmetric(horizontal: 24),
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-    decoration: BoxDecoration(
-      color: _bg,
-      borderRadius: BorderRadius.circular(24),
-    ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(3, (i) {
-        final done = i < _step;
-        final active = i == _step;
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          width: active ? 32 : 12,
-          height: 8,
-          decoration: BoxDecoration(
-            color: done || active ? _c700 : _c100,
-            borderRadius: BorderRadius.circular(4),
-          ),
-        );
-      }),
-    ),
-  );
-
   // ── body ──────────────────────────────────────────────────────────────────
-  Widget _buildBody() => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      physics: const ClampingScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.start,
-        children: [
-          Column(
-            children: [
-              Center(child: _buildStepBadge()),
-              const SizedBox(height: 40),
+  Widget _buildBody() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final screenHeight = constraints.maxHeight;
+        final screenWidth = constraints.maxWidth;
 
-              // Icon
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 350),
-                transitionBuilder: (child, animation) =>
-                    ScaleTransition(scale: animation, child: child),
-                child: Container(
-                  key: ValueKey(_step),
-                  width: 76,
-                  height: 76,
-                  decoration: BoxDecoration(
-                    color: _c100,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: _c500.withValues(alpha: 0.2),
-                        blurRadius: 24,
-                        offset: const Offset(0, 8),
+        final iconSize = (screenHeight * 0.08).clamp(52.0, 68.0);
+        final dotSize = 18.0;
+        final dotMargin = 7.0;
+
+        return SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: screenHeight),
+            child: IntrinsicHeight(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // ── Upper section: Icon, Subtitle, PIN Dots, Errors ───────
+                  Column(
+                    children: [
+                      SizedBox(height: (screenHeight * 0.035).clamp(16.0, 36.0)),
+
+                      // Lock Icon with Person badge
+                      Icon(
+                        Icons.lock_person_rounded,
+                        size: iconSize,
+                        color: _primaryTeal,
                       ),
-                    ],
-                  ),
-                  child: Icon(
-                    _step == 0
-                        ? Icons.lock_outline_rounded
-                        : _step == 1
-                        ? Icons.lock_open_rounded
-                        : Icons.check_circle_outline_rounded,
-                    size: 36,
-                    color: _c700,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 28),
+                      const SizedBox(height: 18),
 
-              // Title
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 250),
-                child: Text(
-                  key: ValueKey('title$_step'),
-                  _stepTitle,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: _ink,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Desc
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 36),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: Text(
-                    key: ValueKey('desc$_step'),
-                    _stepDesc,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 15.5,
-                      color: _ink3,
-                      height: 1.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 40),
-
-              // PIN dots
-              _buildPinDots(),
-              const SizedBox(height: 12),
-
-              // Error / lock banner
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: _isLocked
-                    ? _buildLockBanner()
-                    : _newPinErrorMessage != null
-                    ? Padding(
-                        key: const ValueKey('newPinErr'),
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          _newPinErrorMessage!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFFD94F45),
-                          ),
-                        ),
-                      )
-                    : _isPinError
-                    ? Padding(
-                        key: const ValueKey('err'),
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFECEB),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                      // Subtitle
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
                           child: Text(
-                            _step == 2
-                                ? t(context, 'pinMismatch')
-                                : t(context, 'wrongPin').replaceAll(
-                                    '{attempts}',
-                                    '${_maxAttempts - _failedAttempts}',
-                                  ),
+                            key: ValueKey('desc$_step'),
+                            _stepSubtitle,
+                            textAlign: TextAlign.center,
                             style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFFD94F45),
+                              fontSize: 14.5,
+                              color: _subText,
+                              height: 1.45,
+                              fontWeight: FontWeight.w400,
                             ),
                           ),
                         ),
-                      )
-                    : const SizedBox(key: ValueKey('noerr'), height: 38),
-              ),
-            ],
-          ),
+                      ),
+                      const SizedBox(height: 32),
 
-          // Numpad at bottom
-          Padding(
-            padding: const EdgeInsets.only(top: 28),
-            child: _buildNumpad(),
+                      // 6 PIN dots
+                      _buildPinDots(dotSize, dotMargin),
+                      const SizedBox(height: 12),
+
+                      // Error / lock banner
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        child: _isLocked
+                            ? _buildLockBanner()
+                            : _newPinErrorMessage != null
+                            ? Padding(
+                                key: const ValueKey('newPinErr'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  _newPinErrorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: _errorColor,
+                                  ),
+                                ),
+                              )
+                            : _isPinError
+                            ? Padding(
+                                key: const ValueKey('err'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  _step == 2
+                                      ? t(context, 'pinMismatch')
+                                      : t(context, 'wrongPin').replaceAll(
+                                          '{attempts}',
+                                          '${_maxAttempts - _failedAttempts}',
+                                        ),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: _errorColor,
+                                  ),
+                                ),
+                              )
+                            : const SizedBox(key: ValueKey('noerr'), height: 26),
+                      ),
+                    ],
+                  ),
+
+                  // ── Bottom section: Numpad ─────────────────────────────────
+                  Padding(
+                    padding: EdgeInsets.only(
+                      bottom: (screenHeight * 0.04).clamp(16.0, 36.0),
+                    ),
+                    child: _buildNumpad(screenWidth, screenHeight),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ],
-      ),
-    ),
-  );
+        );
+      },
+    );
+  }
 
   // ── lock banner ───────────────────────────────────────────────────────────
   Widget _buildLockBanner() => Container(
     key: const ValueKey('locked'),
-    margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+    margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     decoration: BoxDecoration(
       color: const Color(0xFFFFF2F2),
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(16),
       border: Border.all(color: const Color(0xFFFFCCCA), width: 1.5),
     ),
     child: Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: const Color(0xFFD94F45).withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(12),
+            color: _errorColor.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: const Icon(
             Icons.lock_clock_rounded,
-            color: Color(0xFFD94F45),
-            size: 24,
+            color: _errorColor,
+            size: 20,
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -591,21 +562,21 @@ class _ChangePinScreenState extends State<ChangePinScreen>
               Text(
                 t(context, 'pinLimitTitle'),
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFFD94F45),
+                  color: _errorColor,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 t(
                   context,
                   'wait30Seconds',
                 ).replaceAll('{seconds}', '$_cooldownRemaining'),
                 style: const TextStyle(
-                  fontSize: 13,
-                  color: Color(0xFFD94F45),
-                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  color: _errorColor,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -616,74 +587,56 @@ class _ChangePinScreenState extends State<ChangePinScreen>
   );
 
   // ── PIN dots ──────────────────────────────────────────────────────────────
-  Widget _buildPinDots() => Row(
+  Widget _buildPinDots(double size, double margin) => Row(
     mainAxisAlignment: MainAxisAlignment.center,
     children: List.generate(6, (i) {
       final filled = i < _currentPin.length;
       return AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        margin: const EdgeInsets.symmetric(horizontal: 8),
-        width: 28,
-        height: 28,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        margin: EdgeInsets.symmetric(horizontal: margin),
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: _isPinError
-              ? (filled ? const Color(0xFFD94F45) : Colors.transparent)
-              : (filled ? _c500 : Colors.transparent),
-          border: Border.all(
-            color: _isPinError
-                ? const Color(0xFFD94F45)
-                : filled
-                ? _c500
-                : const Color(0xFFCBD5E1),
-            width: 2,
-          ),
-          boxShadow: filled && !_isPinError
-              ? [
-                  BoxShadow(
-                    color: _c500.withValues(alpha: 0.35),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
+              ? _errorColor
+              : filled
+              ? _primaryTeal
+              : _dotInactive,
         ),
       );
     }),
   );
 
   // ── numpad ────────────────────────────────────────────────────────────────
-  Widget _buildNumpad() => LayoutBuilder(
-    builder: (context, constraints) {
-      final w = MediaQuery.sizeOf(context).width;
-      final h = MediaQuery.sizeOf(context).height;
-      final hGap = (w * 0.045).clamp(10.0, 18.0);
-      final vGap = (h * 0.016).clamp(8.0, 16.0);
-      final maxByWidth = (w - 48 - (hGap * 2)) / 3;
-      final maxByHeight = h * 0.092;
-      final btnSz = maxByWidth.clamp(54.0, 78.0).clamp(54.0, maxByHeight);
-      final totalW = btnSz * 3 + hGap * 2;
-      final hPad = ((w - totalW) / 2).clamp(0.0, w / 2);
-      return Padding(
-        padding: EdgeInsets.symmetric(horizontal: hPad),
-        child: SizedBox(
-          width: totalW,
-          child: Column(
-            children: [
-              _numRow(['1', '2', '3'], btnSz, hGap),
-              SizedBox(height: vGap),
-              _numRow(['4', '5', '6'], btnSz, hGap),
-              SizedBox(height: vGap),
-              _numRow(['7', '8', '9'], btnSz, hGap),
-              SizedBox(height: vGap),
-              _numRow(['', '0', 'back'], btnSz, hGap),
-            ],
-          ),
+  Widget _buildNumpad(double screenWidth, double screenHeight) {
+    final hGap = (screenWidth * 0.05).clamp(16.0, 24.0);
+    final vGap = (screenHeight * 0.02).clamp(12.0, 20.0);
+    final maxByWidth = (screenWidth - 48 - (hGap * 2)) / 3;
+    final maxByHeight = screenHeight * 0.095;
+    final btnSz = maxByWidth.clamp(58.0, 76.0).clamp(58.0, maxByHeight);
+    final totalW = btnSz * 3 + hGap * 2;
+    final hPad = ((screenWidth - totalW) / 2).clamp(0.0, screenWidth / 2);
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: hPad),
+      child: SizedBox(
+        width: totalW,
+        child: Column(
+          children: [
+            _numRow(['1', '2', '3'], btnSz, hGap),
+            SizedBox(height: vGap),
+            _numRow(['4', '5', '6'], btnSz, hGap),
+            SizedBox(height: vGap),
+            _numRow(['7', '8', '9'], btnSz, hGap),
+            SizedBox(height: vGap),
+            _numRow(['', '0', 'back'], btnSz, hGap),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 
   Widget _numRow(List<String> keys, double sz, double gap) => Row(
     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -703,8 +656,8 @@ class _ChangePinScreenState extends State<ChangePinScreen>
           child: Center(
             child: Icon(
               Icons.backspace_outlined,
-              color: const Color(0xFF00A79D),
-              size: sz * 0.40,
+              color: _primaryTeal,
+              size: sz * 0.42,
             ),
           ),
         ),
@@ -717,13 +670,13 @@ class _ChangePinScreenState extends State<ChangePinScreen>
         width: sz,
         height: sz,
         decoration: BoxDecoration(
-          color: _isLocked ? _bg : Colors.white,
+          color: _isLocked ? const Color(0xFFF1F5F9) : Colors.white,
           shape: BoxShape.circle,
           boxShadow: _isLocked
               ? null
               : [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
+                    color: Colors.black.withValues(alpha: 0.04),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -735,7 +688,7 @@ class _ChangePinScreenState extends State<ChangePinScreen>
             style: TextStyle(
               fontSize: sz * 0.36,
               fontWeight: FontWeight.bold,
-              color: _isLocked ? _ink3 : const Color(0xFF1E293B),
+              color: _isLocked ? const Color(0xFF94A3B8) : _ink,
             ),
           ),
         ),

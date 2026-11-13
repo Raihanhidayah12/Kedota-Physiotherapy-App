@@ -964,78 +964,290 @@ class _SettingsBodyState extends State<SettingsBody>
     ),
   );
 
-  // ── Language toggle ───────────────────────────────────────────────────────
-  Widget _buildLanguageItem() {
-    final lang = AppLanguageScope.current(context);
-    final isEn = lang == AppLanguage.en;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          const Icon(Icons.language_rounded, color: _c500, size: 22),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text(
-              t(context, 'languageToggle'),
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: _ink,
-              ),
-            ),
-          ),
-          // Custom toggle dengan label ID/EN di dalam thumb
-          GestureDetector(
-            onTap: () => AppLanguageScope.toggle(context),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeInOut,
-              width: 64,
-              height: 32,
+  // ── Language selector ─────────────────────────────────────────────────────
+  void _showLanguagePicker(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return ValueListenableBuilder<AppLanguagePreference>(
+          valueListenable: appLanguagePreferenceNotifier,
+          builder: (context, currentPref, _) {
+            final isEnSystem = getDeviceLanguage() == AppLanguage.en;
+
+            return Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               decoration: BoxDecoration(
-                color: isEn ? _c500 : const Color(0xFFDDE5E6),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Stack(
-                children: [
-                  // Thumb dengan label teks
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeInOut,
-                    left: isEn ? 34 : 2,
-                    top: 2,
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Color(0x22000000),
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Text(
-                          isEn ? 'EN' : 'ID',
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: isEn ? _c500 : _ink3,
-                          ),
-                        ),
-                      ),
-                    ),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x18000000),
+                    blurRadius: 20,
+                    offset: Offset(0, 8),
                   ),
                 ],
               ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDDE5E6),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: _c100,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.language_rounded, color: _c700, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        t(ctx, 'selectLanguage'),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: _ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Option 1: Ikuti Sistem
+                  _buildLanguageOption(
+                    title: t(ctx, 'langSystemDefault'),
+                    subtitle: '${t(ctx, 'langSystemDefaultSub')} (${isEnSystem ? 'English' : 'Indonesia'})',
+                    icon: Icons.smartphone_rounded,
+                    isSelected: currentPref == AppLanguagePreference.system,
+                    onTap: () {
+                      setLanguagePreference(AppLanguagePreference.system);
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Option 2: Bahasa Indonesia
+                  _buildLanguageOption(
+                    title: 'Bahasa Indonesia',
+                    subtitle: 'Indonesia (ID)',
+                    iconText: '🇮🇩',
+                    isSelected: currentPref == AppLanguagePreference.id,
+                    onTap: () {
+                      setLanguagePreference(AppLanguagePreference.id);
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Option 3: English
+                  _buildLanguageOption(
+                    title: 'English',
+                    subtitle: 'English (EN)',
+                    iconText: '🇬🇧',
+                    isSelected: currentPref == AppLanguagePreference.en,
+                    onTap: () {
+                      setLanguagePreference(AppLanguagePreference.en);
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildLanguageOption({
+    required String title,
+    required String subtitle,
+    IconData? icon,
+    String? iconText,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: isSelected ? _c100.withValues(alpha: 0.5) : const Color(0xFFF7FAFA),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected ? _c500 : const Color(0xFFE5EDED),
+              width: isSelected ? 1.5 : 1.0,
             ),
           ),
-        ],
+          child: Row(
+            children: [
+              if (icon != null)
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: isSelected ? _c700 : const Color(0xFFDDE5E6),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 18,
+                    color: isSelected ? Colors.white : _ink3,
+                  ),
+                )
+              else if (iconText != null)
+                Text(
+                  iconText,
+                  style: const TextStyle(fontSize: 22),
+                ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: isSelected ? _c700 : _ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isSelected ? _c700.withValues(alpha: 0.8) : _ink3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isSelected)
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: _c700,
+                  size: 22,
+                )
+              else
+                Icon(
+                  Icons.radio_button_unchecked_rounded,
+                  color: _ink3.withValues(alpha: 0.5),
+                  size: 22,
+                ),
+            ],
+          ),
+        ),
       ),
+    );
+  }
+
+  Widget _buildLanguageItem() {
+    return ValueListenableBuilder<AppLanguagePreference>(
+      valueListenable: appLanguagePreferenceNotifier,
+      builder: (context, pref, _) {
+        final currentLang = AppLanguageScope.current(context);
+        String subtitle;
+        String badgeText;
+
+        switch (pref) {
+          case AppLanguagePreference.system:
+            final langName = currentLang == AppLanguage.en ? 'EN' : 'ID';
+            subtitle = '${t(context, 'langSystemDefault')} ($langName)';
+            badgeText = 'AUTO';
+            break;
+          case AppLanguagePreference.id:
+            subtitle = 'Bahasa Indonesia (ID)';
+            badgeText = 'ID';
+            break;
+          case AppLanguagePreference.en:
+            subtitle = 'English (EN)';
+            badgeText = 'EN';
+            break;
+        }
+
+        return InkWell(
+          onTap: () => _showLanguagePicker(context),
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(Icons.language_rounded, color: _c500, size: 22),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t(context, 'languageToggle'),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: _ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: _ink3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _c100,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: _c300),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        badgeText,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: _c700,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: _c700,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/app_language.dart';
 import '../../services/supabase_auth_service.dart';
+import '../../services/notification_service.dart';
 import 'notification_screen.dart';
 import 'main_screen.dart';
 import 'appointment_detail_screen.dart';
@@ -30,7 +31,8 @@ class HomeBody extends StatefulWidget {
   State<HomeBody> createState() => _HomeBodyState();
 }
 
-class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
+class _HomeBodyState extends State<HomeBody>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   String _fullName = '';
   String? _profileImageUrl;
   // header expand animation
@@ -53,7 +55,7 @@ class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
   Map<String, dynamic>? _upcomingAppointment;
   bool _hasUnreadNotifications = true;
   int _progressMetricIndex = 0;
-  final Set<int> _completedTasks = {0};
+  final Set<int> _completedTasks = {};
 
   // number of staggered sections:
   // 0=appointment, 1=services/tasks, 2=progress, 3=tips
@@ -62,6 +64,7 @@ class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     // header
     _headerCtrl = AnimationController(
@@ -145,6 +148,7 @@ class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
     _loadProfile();
     _loadUpcomingAppointment();
     _loadNotificationReadState();
+    _loadCompletedTasks();
   }
 
   Future<void> _loadNotificationReadState() async {
@@ -205,11 +209,19 @@ class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _headerCtrl.dispose();
     _staggerCtrl.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadCompletedTasks();
+    }
   }
 
   @override
@@ -222,6 +234,7 @@ class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
     Future.delayed(const Duration(milliseconds: 300), () {
       if (mounted) _staggerCtrl.forward();
     });
+    _loadCompletedTasks();
   }
 
   Future<void> _loadProfile() async {
@@ -1226,6 +1239,103 @@ class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
   }
 
   // ── independent tasks ────────────────────────────────────────────────────
+  String _getTodayDateString() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _loadCompletedTasks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final user = SupabaseAuthService().client.auth.currentUser;
+      final userSuffix = user != null ? '_${user.id}' : '';
+      final dateKey = 'independent_tasks_date$userSuffix';
+      final tasksKey = 'independent_tasks_completed$userSuffix';
+
+      final today = _getTodayDateString();
+      final savedDate = prefs.getString(dateKey);
+
+      if (savedDate == today) {
+        final savedList = prefs.getStringList(tasksKey) ?? [];
+        final loaded = savedList.map(int.tryParse).whereType<int>().toSet();
+        if (mounted) {
+          setState(() {
+            _completedTasks
+              ..clear()
+              ..addAll(loaded);
+          });
+          _syncDailyTaskReminder();
+        }
+      } else {
+        // Hari baru: reset checklist tugas mandiri
+        await prefs.setString(dateKey, today);
+        await prefs.setStringList(tasksKey, const []);
+        if (mounted) {
+          setState(() {
+            _completedTasks.clear();
+          });
+          _syncDailyTaskReminder();
+        }
+      }
+    } catch (e) {
+      debugPrint('Error loading completed tasks: $e');
+    }
+  }
+
+  void _syncDailyTaskReminder() {
+    if (!mounted) return;
+    const totalTasks = 4;
+    final remaining = totalTasks - _completedTasks.length;
+    if (remaining <= 0) {
+      NotificationService().cancelDailyTaskReminder();
+    } else {
+      final title = t(context, 'dailyTaskReminderTitle');
+      final body = t(context, 'dailyTaskReminderBody')
+          .replaceAll('{count}', remaining.toString());
+      NotificationService().scheduleDailyTaskReminder(
+        title: title,
+        body: body,
+      );
+    }
+  }
+
+  Future<void> _toggleTask(int index) async {
+    final today = _getTodayDateString();
+    final user = SupabaseAuthService().client.auth.currentUser;
+    final userSuffix = user != null ? '_${user.id}' : '';
+    final dateKey = 'independent_tasks_date$userSuffix';
+    final tasksKey = 'independent_tasks_completed$userSuffix';
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedDate = prefs.getString(dateKey);
+
+      setState(() {
+        if (savedDate != today) {
+          _completedTasks.clear();
+          _completedTasks.add(index);
+        } else {
+          if (_completedTasks.contains(index)) {
+            _completedTasks.remove(index);
+          } else {
+            _completedTasks.add(index);
+          }
+        }
+      });
+
+      await prefs.setString(dateKey, today);
+      await prefs.setStringList(
+        tasksKey,
+        _completedTasks.map((i) => i.toString()).toList(),
+      );
+      if (mounted) {
+        _syncDailyTaskReminder();
+      }
+    } catch (e) {
+      debugPrint('Error toggling task: $e');
+    }
+  }
+
   Widget _buildTasksCard() {
     final tasks = [
       (t(context, 'taskStretch'), '2 set × 10 kali'),
@@ -1250,13 +1360,7 @@ class _HomeBodyState extends State<HomeBody> with TickerProviderStateMixin {
         children: [
           for (var index = 0; index < tasks.length; index++)
             InkWell(
-              onTap: () => setState(() {
-                if (_completedTasks.contains(index)) {
-                  _completedTasks.remove(index);
-                } else {
-                  _completedTasks.add(index);
-                }
-              }),
+              onTap: () => _toggleTask(index),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
                 child: Row(

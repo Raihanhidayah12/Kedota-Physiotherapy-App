@@ -32,6 +32,7 @@ class _NotificationPreferencesScreenState
   bool _pushEnabled = true;
   bool _promoEnabled = true;
   bool _reminderEnabled = true;
+  bool _dailyTasksEnabled = true;
 
   @override
   void initState() {
@@ -105,6 +106,7 @@ class _NotificationPreferencesScreenState
         _pushEnabled = prefs.getBool('pref_notif_push') ?? true;
         _promoEnabled = prefs.getBool('pref_notif_promo') ?? true;
         _reminderEnabled = prefs.getBool('pref_notif_reminder') ?? true;
+        _dailyTasksEnabled = prefs.getBool('pref_notif_daily_tasks') ?? true;
       });
     }
   }
@@ -413,6 +415,19 @@ class _NotificationPreferencesScreenState
                         _syncAppointmentReminders();
                       } else {
                         NotificationService().cancelAllAppointmentReminders();
+                      }
+                    },
+                  ),
+                  _buildSwitchItem(
+                    title: t(context, 'notifDailyTaskTitle'),
+                    subtitle: t(context, 'notifDailyTaskSubtitle'),
+                    value: _dailyTasksEnabled,
+                    disabled: subItemsDisabled,
+                    onChanged: (val) {
+                      setState(() => _dailyTasksEnabled = val);
+                      _savePreference('pref_notif_daily_tasks', val);
+                      if (!val) {
+                        NotificationService().cancelDailyTaskReminder();
                       }
                     },
                   ),

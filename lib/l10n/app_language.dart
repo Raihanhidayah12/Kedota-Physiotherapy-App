@@ -1,40 +1,113 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum AppLanguage { en, id }
 
+enum AppLanguagePreference { system, id, en }
+
 // ─── Persistence key ──────────────────────────────────────────────────────────
 const _kLangKey = 'app_language';
 
-// ─── Global notifier — default: Bahasa Indonesia untuk pengguna baru ─────────
-// Default: Indonesian for new users
+// ─── Global notifiers ─────────────────────────────────────────────────────────
 final appLanguageNotifier = ValueNotifier<AppLanguage>(AppLanguage.id);
+final appLanguagePreferenceNotifier =
+    ValueNotifier<AppLanguagePreference>(AppLanguagePreference.system);
+
+/// Mendeteksi bahasa dari pengaturan sistem/HP pengguna.
+/// Default: Bahasa Indonesia jika bukan bahasa Inggris.
+///
+/// Detects language from user's device system settings.
+/// Defaults to Indonesian if not English.
+AppLanguage getDeviceLanguage() {
+  try {
+    final deviceLocale = PlatformDispatcher.instance.locale;
+    if (deviceLocale.languageCode.toLowerCase() == 'en') {
+      return AppLanguage.en;
+    }
+  } catch (e) {
+    debugPrint('getDeviceLanguage error: $e');
+  }
+  return AppLanguage.id;
+}
 
 /// Load bahasa tersimpan dari SharedPreferences.
-/// Pengguna baru (belum ada key tersimpan) → otomatis Indonesia.
+/// Pengguna baru (belum pernah memilih bahasa) → otomatis mengikuti sistem HP.
 ///
 /// Load saved language from SharedPreferences.
-/// New users (no saved key) → defaults to Indonesian.
+/// New users (no preference saved yet) → automatically follows phone system.
 Future<void> loadSavedLanguage() async {
   try {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_kLangKey);
-    // Hanya set EN kalau user memang sudah pilih EN sebelumnya.
-    // Only set EN if the user explicitly chose EN before.
-    appLanguageNotifier.value = saved == 'en' ? AppLanguage.en : AppLanguage.id;
+
+    if (saved == 'en') {
+      appLanguagePreferenceNotifier.value = AppLanguagePreference.en;
+      appLanguageNotifier.value = AppLanguage.en;
+    } else if (saved == 'id') {
+      appLanguagePreferenceNotifier.value = AppLanguagePreference.id;
+      appLanguageNotifier.value = AppLanguage.id;
+    } else {
+      // Pengguna baru atau mode 'system'
+      appLanguagePreferenceNotifier.value = AppLanguagePreference.system;
+      appLanguageNotifier.value = getDeviceLanguage();
+    }
   } catch (e) {
-    // Gagal baca storage → tetap Indonesia (default)
-    // Failed to read storage → stay Indonesian (default)
-    appLanguageNotifier.value = AppLanguage.id;
+    appLanguagePreferenceNotifier.value = AppLanguagePreference.system;
+    appLanguageNotifier.value = getDeviceLanguage();
     debugPrint('loadSavedLanguage error: $e');
   }
 }
 
-/// Simpan bahasa ke SharedPreferences.
-/// Save language to SharedPreferences.
-Future<void> _saveLanguage(AppLanguage lang) async {
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.setString(_kLangKey, lang == AppLanguage.en ? 'en' : 'id');
+/// Simpan preferensi bahasa pengguna ke SharedPreferences.
+/// Save user language preference to SharedPreferences.
+Future<void> setLanguagePreference(AppLanguagePreference preference) async {
+  appLanguagePreferenceNotifier.value = preference;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    switch (preference) {
+      case AppLanguagePreference.system:
+        await prefs.setString(_kLangKey, 'system');
+        appLanguageNotifier.value = getDeviceLanguage();
+        break;
+      case AppLanguagePreference.en:
+        await prefs.setString(_kLangKey, 'en');
+        appLanguageNotifier.value = AppLanguage.en;
+        break;
+      case AppLanguagePreference.id:
+        await prefs.setString(_kLangKey, 'id');
+        appLanguageNotifier.value = AppLanguage.id;
+        break;
+    }
+  } catch (e) {
+    debugPrint('setLanguagePreference error: $e');
+  }
+}
+
+class _SystemLocaleObserver with WidgetsBindingObserver {
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    // Hanya perbarui bahasa secara otomatis jika user memilih 'Ikuti Sistem'
+    if (appLanguagePreferenceNotifier.value == AppLanguagePreference.system) {
+      final detected = getDeviceLanguage();
+      if (appLanguageNotifier.value != detected) {
+        appLanguageNotifier.value = detected;
+      }
+    }
+  }
+}
+
+final _systemLocaleObserver = _SystemLocaleObserver();
+bool _localeListenerInitialized = false;
+
+/// Daftarkan observer agar perubahan bahasa di pengaturan HP langsung terdeteksi real-time.
+/// Register observer so system language changes in device settings update the app in real-time.
+void initSystemLocaleListener() {
+  if (!_localeListenerInitialized) {
+    WidgetsBinding.instance.addObserver(_systemLocaleObserver);
+    _localeListenerInitialized = true;
+  }
 }
 
 // ─── InheritedNotifier scope ──────────────────────────────────────────────────
@@ -53,6 +126,14 @@ class AppLanguageScope extends InheritedNotifier<ValueNotifier<AppLanguage>> {
         AppLanguage.id;
   }
 
+  static AppLanguagePreference currentPreference(BuildContext context) {
+    return appLanguagePreferenceNotifier.value;
+  }
+
+  static void setPreference(BuildContext context, AppLanguagePreference pref) {
+    setLanguagePreference(pref);
+  }
+
   /// Toggle bahasa dan langsung simpan ke storage.
   /// Toggle language and immediately persist to storage.
   static void toggle(BuildContext context) {
@@ -63,8 +144,11 @@ class AppLanguageScope extends InheritedNotifier<ValueNotifier<AppLanguage>> {
     final next = notifier.value == AppLanguage.en
         ? AppLanguage.id
         : AppLanguage.en;
-    notifier.value = next;
-    _saveLanguage(next); // fire-and-forget — tidak perlu await di sini
+    setLanguagePreference(
+      next == AppLanguage.en
+          ? AppLanguagePreference.en
+          : AppLanguagePreference.id,
+    );
   }
 }
 
@@ -279,6 +363,7 @@ const _translations = {
     'signedInSuccessfully': 'Signed in successfully',
     'noInternetTitle': 'No Internet Connection',
     'noInternetSubtitle': 'Please check your internet connection',
+    'noInternetStatusBadge': 'Connection Lost',
     'checkingConnection': 'Checking connection...',
     'checkConnectionTip':
         'Make sure Wi-Fi or cellular data is active and Airplane Mode is off.',
@@ -287,6 +372,9 @@ const _translations = {
         'Our servers are currently experiencing issues or undergoing maintenance.',
     'serverDownTip':
         'We are working to resolve this as soon as possible. Please try again in a moment.',
+    'serverStatusBadge': 'Technical Issue',
+    'pullToRefreshHint': 'Pull down to recheck connection',
+    'retryConnection': 'Try Reconnecting',
     'reviewPromptTitle': 'How was your therapy session?',
     'reviewPromptBody':
         'Rate and review your session with {therapist} to help us maintain quality care.',
@@ -353,6 +441,10 @@ const _translations = {
     'successTitle': 'Success',
     'termsRequired': 'Please agree to the applicable terms and conditions.',
     'confirmNewPin': 'Confirm New PIN',
+    'changePinTitle': 'Change PIN',
+    'changePinOldSubtitle': 'Enter your 6-digit old PIN.',
+    'changePinNewSubtitle': 'Create a new PIN that is easy to remember.',
+    'changePinConfirmSubtitle': 'Confirm the PIN you just created',
     'pinUpdatedSuccessTitle': 'PIN Updated Successfully',
     'pinUpdatedSuccessDesc':
         'Your PIN has been updated. Please sign in using your new PIN.',
@@ -772,6 +864,11 @@ const _translations = {
     'comingSoon': 'Coming soon',
     'languageToggle': 'Language',
     'languageToggleSub': 'Switch app language',
+    'langSystemDefault': 'Follow System',
+    'langSystemDefaultSub': 'Match device language',
+    'langIndonesian': 'Bahasa Indonesia',
+    'langEnglish': 'English',
+    'selectLanguage': 'Select Language',
     'incompleteProfileTitle': 'Complete Your Account Info',
     'incompleteProfileDesc': 'ID number and address are not filled in yet.',
     'incompleteProfileBtn': 'Complete',
@@ -826,6 +923,12 @@ const _translations = {
     'appointmentReminderBody': 'Your therapy appointment starts at {time}.',
     'notifPromoTitle': 'Promos & Offers',
     'notifPromoSubtitle': 'Discounts and the latest health service packages.',
+    'notifDailyTaskTitle': 'Daily Tasks Reminder',
+    'notifDailyTaskSubtitle':
+        'Daily reminder if your independent exercise tasks are incomplete.',
+    'dailyTaskReminderTitle': 'Daily Exercise Reminder',
+    'dailyTaskReminderBody':
+        'You have {count} independent tasks remaining today. Take a few minutes to complete them!',
     'notifEmailTitle': 'News via Email',
     'notifEmailSubtitle': 'We will send health articles to your email.',
 
@@ -1249,6 +1352,7 @@ Device information, application activity logs, and usage data for security and s
     'signedInSuccessfully': 'Berhasil masuk',
     'noInternetTitle': 'Tidak Ada Koneksi Internet',
     'noInternetSubtitle': 'Tolong Periksa Koneksi Internet Anda',
+    'noInternetStatusBadge': 'Koneksi Terputus',
     'checkingConnection': 'Memeriksa koneksi...',
     'checkConnectionTip':
         'Pastikan Wi-Fi atau data seluler Anda aktif dan Mode Pesawat mati.',
@@ -1257,6 +1361,9 @@ Device information, application activity logs, and usage data for security and s
         'Server kami sedang mengalami kendala teknis atau dalam pemeliharaan.',
     'serverDownTip':
         'Kami sedang berupaya memperbaikinya secepat mungkin. Silakan coba beberapa saat lagi.',
+    'serverStatusBadge': 'Gangguan Teknis',
+    'pullToRefreshHint': 'Tarik ke bawah untuk memeriksa ulang',
+    'retryConnection': 'Coba Hubungkan Kembali',
     'reviewPromptTitle': 'Bagaimana Sesi Terapi Anda?',
     'reviewPromptBody':
         'Beri nilai dan ulasan sesi bersama {therapist} untuk membantu kami menjaga kualitas layanan.',
@@ -1323,6 +1430,10 @@ Device information, application activity logs, and usage data for security and s
     'successTitle': 'Berhasil',
     'termsRequired': 'Silakan menyetujui syarat dan ketentuan yang berlaku.',
     'confirmNewPin': 'Konfirmasi PIN Baru',
+    'changePinTitle': 'Ganti PIN',
+    'changePinOldSubtitle': 'Masukkan 6 digit PIN lama anda.',
+    'changePinNewSubtitle': 'Buat pin baru yang mudah di ingat.',
+    'changePinConfirmSubtitle': 'Konfirmasi pin yang baru saja anda buat',
     'pinUpdatedSuccessTitle': 'PIN Berhasil Diperbarui',
     'pinUpdatedSuccessDesc':
         'PIN Anda telah berhasil diperbarui. Silakan masuk menggunakan PIN baru Anda.',
@@ -1750,6 +1861,11 @@ Device information, application activity logs, and usage data for security and s
     'comingSoon': 'Segera hadir',
     'languageToggle': 'Bahasa',
     'languageToggleSub': 'Ganti bahasa aplikasi',
+    'langSystemDefault': 'Ikuti Sistem',
+    'langSystemDefaultSub': 'Menyesuaikan bahasa HP',
+    'langIndonesian': 'Bahasa Indonesia',
+    'langEnglish': 'English',
+    'selectLanguage': 'Pilih Bahasa',
     'incompleteProfileTitle': 'Lengkapi Informasi Akun',
     'incompleteProfileDesc': 'NIK dan alamat belum diisi.',
     'incompleteProfileBtn': 'Lengkapi',
@@ -1798,6 +1914,12 @@ Device information, application activity logs, and usage data for security and s
     'notifPromoTitle': 'Promo & Penawaran',
     'notifPromoSubtitle':
         'Informasi diskon dan paket layanan kesehatan terbaru.',
+    'notifDailyTaskTitle': 'Pengingat Tugas Mandiri',
+    'notifDailyTaskSubtitle':
+        'Pengingat harian jika tugas latihan mandiri belum diselesaikan.',
+    'dailyTaskReminderTitle': 'Pengingat Latihan Mandiri',
+    'dailyTaskReminderBody':
+        'Masih ada {count} tugas latihan mandiri yang belum selesai hari ini. Yuk luangkan waktu sebentar!',
     'notifEmailTitle': 'Update Berita via Email',
     'notifEmailSubtitle':
         'Kami akan mengirimkan artikel kesehatan ke email Anda.',

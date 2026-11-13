@@ -51,6 +51,7 @@ Future<void> main() async {
   // Load bahasa tersimpan sebelum app jalan
   // Load saved language before app starts
   await loadSavedLanguage();
+  initSystemLocaleListener();
 
   final supabaseUrl = dotenv.env['SUPABASE_URL'] ?? '';
   final supabaseAnonKey = dotenv.env['SUPABASE_ANON_KEY'] ?? '';

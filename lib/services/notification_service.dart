@@ -72,6 +72,8 @@ class NotificationService {
           _openAppointmentDetail(payload.substring('exercise:'.length));
         } else if (payload != null && payload.startsWith('follow_up:')) {
           _openReservation();
+        } else if (payload != null && payload.startsWith('daily_task:')) {
+          appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
         }
       },
     );
@@ -461,6 +463,87 @@ class NotificationService {
       body: body,
       payload: 'exercise:$appointmentId',
     );
+  }
+
+  static const int dailyTaskId = 888;
+
+  void _ensureTimeZones() {
+    try {
+      tz.local;
+    } catch (_) {
+      try {
+        tz.initializeTimeZones();
+        tz.setLocalLocation(tz.getLocation('Asia/Jakarta'));
+      } catch (_) {
+        tz.setLocalLocation(tz.UTC);
+      }
+    }
+  }
+
+  Future<void> scheduleDailyTaskReminder({
+    required String title,
+    required String body,
+    int hour = 19,
+    int minute = 0,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool('pref_notif_push') ?? true) ||
+          !(prefs.getBool('pref_notif_daily_tasks') ?? true)) {
+        return;
+      }
+
+      _ensureTimeZones();
+      final now = tz.TZDateTime.now(tz.local);
+      var scheduledDate = tz.TZDateTime(
+        tz.local,
+        now.year,
+        now.month,
+        now.day,
+        hour,
+        minute,
+      );
+      if (scheduledDate.isBefore(now)) {
+        scheduledDate = scheduledDate.add(const Duration(days: 1));
+      }
+
+      const androidDetails = AndroidNotificationDetails(
+        'kedota_daily_tasks',
+        'Pengingat Tugas Mandiri',
+        channelDescription:
+            'Pengingat harian jika tugas latihan mandiri belum diselesaikan',
+        importance: Importance.high,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+      );
+      const notificationDetails = NotificationDetails(
+        android: androidDetails,
+        iOS: DarwinNotificationDetails(),
+      );
+
+      await _flutterLocalNotificationsPlugin.zonedSchedule(
+        dailyTaskId,
+        title,
+        body,
+        scheduledDate,
+        notificationDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.time,
+        payload: 'daily_task:',
+      );
+    } catch (e) {
+      developer.log('Error scheduling daily task reminder: $e');
+    }
+  }
+
+  Future<void> cancelDailyTaskReminder() async {
+    if (kIsWeb) return;
+    try {
+      await _flutterLocalNotificationsPlugin.cancel(dailyTaskId);
+    } catch (_) {}
   }
 
   Future<void> showFollowUpReminderNotification({
