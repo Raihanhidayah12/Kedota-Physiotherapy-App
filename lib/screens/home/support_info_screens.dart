@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_language.dart';
+import 'ai_chat_screen.dart';
 
 const _teal = Color(0xFF008F87);
 const _tealLight = Color(0xFFD4F5F3);
@@ -386,6 +387,15 @@ class SupportScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  _SupportOption(
+                    icon: Icons.smart_toy_outlined,
+                    title: t(context, 'aiChatMenuTitle'),
+                    subtitle: t(context, 'aiChatMenuDesc'),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const AiChatScreen()),
+                    ),
+                  ),
+                  const Divider(height: 28),
                   _SupportOption(
                     icon: Icons.chat_rounded,
                     title: t(context, 'whatsapp'),

@@ -455,6 +455,12 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       }
       if (!_isReschedule) {
         await _restoreDraft();
+        // A booking opened from the AI chat is a new request: its details must
+        // win over an older draft, and it starts from the first step.
+        if (_hasChatPrefill) {
+          _applyRescheduleData();
+          _step = 0;
+        }
       }
     } catch (error) {
       debugPrint('Reservation profile load failed: $error');
@@ -465,6 +471,11 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       }
     }
   }
+
+  bool get _hasChatPrefill =>
+      widget.initialServiceType != null ||
+      widget.initialClinic?.isNotEmpty == true ||
+      widget.initialComplaint?.isNotEmpty == true;
 
   void _applyRescheduleData() {
     final serviceType = widget.initialServiceType;
