@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -10,13 +12,25 @@ enum AppNetworkStatus {
 }
 
 class NetworkStatusService {
+  static const int serverFailureThreshold = 2;
+  static const int _maxProbeAttemptsPerCheck = 2;
+
   static final Connectivity _connectivity = Connectivity();
 
-  static final Dio _dio = Dio(
+  static final Dio _supabaseDio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 4),
-      receiveTimeout: const Duration(seconds: 4),
-      sendTimeout: const Duration(seconds: 4),
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 8),
+      sendTimeout: const Duration(seconds: 8),
+      validateStatus: (status) => status != null,
+    ),
+  );
+
+  static final Dio _publicProbeDio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 5),
+      receiveTimeout: const Duration(seconds: 5),
+      sendTimeout: const Duration(seconds: 5),
       validateStatus: (status) => status != null,
     ),
   );
@@ -24,99 +38,250 @@ class NetworkStatusService {
   static final ValueNotifier<AppNetworkStatus> statusNotifier =
       ValueNotifier<AppNetworkStatus>(AppNetworkStatus.online);
 
+  static int _consecutiveServerFailures = 0;
+  static Future<AppNetworkStatus>? _inFlightCheck;
+  static DateTime? _lastVerifyRequestAt;
+
+  @visibleForTesting
+  static Duration retryDelay = const Duration(milliseconds: 750);
+
+  @visibleForTesting
+  static Duration connectivityConfirmDelay = const Duration(milliseconds: 400);
+
+  @visibleForTesting
+  static Future<List<ConnectivityResult>> Function()?
+      connectivityCheckerOverride;
+
+  @visibleForTesting
+  static Stream<List<ConnectivityResult>>? onConnectivityChangedOverride;
+
+  @visibleForTesting
+  static Future<int?> Function(String url, Map<String, String> headers)?
+      httpGetStatusOverride;
+
+  @visibleForTesting
+  static Future<bool> Function()? publicInternetProbeOverride;
+
+  @visibleForTesting
+  static String? supabaseUrlOverride;
+
+  @visibleForTesting
+  static String? supabaseAnonKeyOverride;
+
   static Stream<List<ConnectivityResult>> get onConnectivityChanged =>
-      _connectivity.onConnectivityChanged;
+      onConnectivityChangedOverride ?? _connectivity.onConnectivityChanged;
 
-  /// Laporkan secara eksplisit jika terjadi server error (misal 5xx dari API).
+  /// True ketika sudah ada 1 indikasi kegagalan ke server namun belum melewati
+  /// ambang batas konfirmasi untuk menampilkan layar maintenance.
+  static bool get hasPendingServerSuspect =>
+      _consecutiveServerFailures > 0 &&
+      statusNotifier.value != AppNetworkStatus.serverDown;
+
+  @visibleForTesting
+  static void resetForTest() {
+    _consecutiveServerFailures = 0;
+    _inFlightCheck = null;
+    _lastVerifyRequestAt = null;
+    statusNotifier.value = AppNetworkStatus.online;
+    retryDelay = const Duration(milliseconds: 750);
+    connectivityConfirmDelay = const Duration(milliseconds: 400);
+    connectivityCheckerOverride = null;
+    onConnectivityChangedOverride = null;
+    httpGetStatusOverride = null;
+    publicInternetProbeOverride = null;
+    supabaseUrlOverride = null;
+    supabaseAnonKeyOverride = null;
+  }
+
+  /// Verifikasi kesehatan server terlebih dahulu saat ada indikasi error 5xx
+  /// agar gangguan pada satu request atau timeout sesaat tidak langsung mengunci
+  /// UI ke layar maintenance ketika Supabase sebenarnya normal.
+  static Future<void> verifyHealthOnError() async {
+    final now = DateTime.now();
+    if (_lastVerifyRequestAt != null &&
+        now.difference(_lastVerifyRequestAt!) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastVerifyRequestAt = now;
+    await checkStatus();
+  }
+
+  /// Wrapper kompatibilitas: lakukan verifikasi kesehatan server sebelum
+  /// mengubah status ke server down.
   static void reportServerDown() {
-    if (statusNotifier.value != AppNetworkStatus.serverDown) {
-      statusNotifier.value = AppNetworkStatus.serverDown;
+    verifyHealthOnError().ignore();
+  }
+
+  static void _setStatus(AppNetworkStatus next) {
+    if (statusNotifier.value != next) {
+      statusNotifier.value = next;
     }
   }
 
-  /// Cek koneksi internet publik secara independen untuk membedakan
-  /// antara jaringan lokal user yang mati vs backend server yang sedang down.
+  static String _readSupabaseUrl() {
+    if (supabaseUrlOverride != null) return supabaseUrlOverride!.trim();
+    if (!dotenv.isInitialized) return '';
+    return (dotenv.env['SUPABASE_URL'] ?? '').trim();
+  }
+
+  static String _readSupabaseAnonKey() {
+    if (supabaseAnonKeyOverride != null) return supabaseAnonKeyOverride!.trim();
+    if (!dotenv.isInitialized) return '';
+    return (dotenv.env['SUPABASE_ANON_KEY'] ?? '').trim();
+  }
+
+  static Future<bool> _isConnectivityNone() async {
+    try {
+      final connectionTypes = await (connectivityCheckerOverride != null
+          ? connectivityCheckerOverride!()
+          : _connectivity.checkConnectivity());
+      return connectionTypes.isNotEmpty &&
+          connectionTypes.every((type) => type == ConnectivityResult.none);
+    } catch (_) {
+      // Abaikan jika plugin platform connectivity bermasalah, lanjutkan probe HTTP.
+      return false;
+    }
+  }
+
+  /// Cek koneksi internet publik menggunakan endpoint berbasis DNS saja
+  /// (tanpa fallback IP mentah seperti 1.1.1.1) supaya gangguan DNS lokal
+  /// tidak salah didiagnosis sebagai Server Down.
   static Future<bool> _probePublicInternet() async {
-    try {
-      final response = await _dio.get<dynamic>(
-        'https://clients3.google.com/generate_204',
-        options: Options(
-          responseType: ResponseType.plain,
-          validateStatus: (status) => status == 204 || status == 200,
-        ),
-      );
-      return response.statusCode == 204 || response.statusCode == 200;
-    } catch (_) {
+    if (publicInternetProbeOverride != null) {
+      return publicInternetProbeOverride!();
+    }
+
+    const endpoints = [
+      'https://clients3.google.com/generate_204',
+      'https://connectivitycheck.gstatic.com/generate_204',
+    ];
+
+    for (final url in endpoints) {
       try {
-        final fallback = await _dio.get<dynamic>(
-          'https://1.1.1.1',
-          options: Options(
-            responseType: ResponseType.plain,
-            validateStatus: (status) => status != null && status < 500,
-          ),
-        );
-        return fallback.statusCode != null && fallback.statusCode! < 500;
+        final statusCode = httpGetStatusOverride != null
+            ? await httpGetStatusOverride!(url, const {})
+            : (await _publicProbeDio.get<dynamic>(
+                url,
+                options: Options(
+                  responseType: ResponseType.plain,
+                  validateStatus: (status) => status == 204 || status == 200,
+                ),
+              ))
+                .statusCode;
+
+        if (statusCode == 204 || statusCode == 200) {
+          return true;
+        }
       } catch (_) {
-        return false;
+        // Lanjut ke endpoint publik berikutnya.
+      }
+    }
+    return false;
+  }
+
+  static Future<bool> _probeSupabaseOnce(String baseUrl, String anonKey) async {
+    final url = '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/auth/v1/health';
+    final headers = <String, String>{
+      if (anonKey.isNotEmpty) 'apikey': anonKey,
+      if (anonKey.isNotEmpty) 'Authorization': 'Bearer $anonKey',
+    };
+
+    try {
+      final statusCode = httpGetStatusOverride != null
+          ? await httpGetStatusOverride!(url, headers)
+          : (await _supabaseDio.get<dynamic>(
+              url,
+              options: Options(headers: headers),
+            ))
+              .statusCode;
+
+      return statusCode != null && statusCode < 500;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Memeriksa status kesehatan jaringan dan server secara komprehensif
+  /// dengan retry otomatis dan ambang batas kegagalan beruntun untuk mencegah false positive.
+  static Future<AppNetworkStatus> checkStatus({bool forceFresh = false}) async {
+    if (_inFlightCheck != null) {
+      if (!forceFresh) return _inFlightCheck!;
+      try {
+        await _inFlightCheck;
+      } catch (_) {}
+    }
+
+    final future = _performCheck();
+    _inFlightCheck = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightCheck, future)) {
+        _inFlightCheck = null;
       }
     }
   }
 
-  /// Memeriksa status kesehatan jaringan dan server secara komprehensif.
-  static Future<AppNetworkStatus> checkStatus() async {
-    try {
-      final connectionTypes = await _connectivity.checkConnectivity();
-      if (connectionTypes.isNotEmpty &&
-          connectionTypes.every((type) => type == ConnectivityResult.none)) {
-        statusNotifier.value = AppNetworkStatus.noInternet;
+  static Future<AppNetworkStatus> _performCheck() async {
+    if (await _isConnectivityNone()) {
+      final shouldConfirm = statusNotifier.value == AppNetworkStatus.online &&
+          connectivityConfirmDelay > Duration.zero;
+      var stillOffline = true;
+      if (shouldConfirm) {
+        await Future<void>.delayed(connectivityConfirmDelay);
+        stillOffline = await _isConnectivityNone();
+      }
+      if (stillOffline) {
+        _consecutiveServerFailures = 0;
+        _setStatus(AppNetworkStatus.noInternet);
         return AppNetworkStatus.noInternet;
       }
-    } catch (_) {
-      // Abaikan jika plugin platform connectivity bermasalah, lanjutkan probe HTTP
     }
 
-    final baseUrl = (dotenv.env['SUPABASE_URL'] ?? '').trim();
+    final baseUrl = _readSupabaseUrl();
     if (baseUrl.isEmpty) {
-      statusNotifier.value = AppNetworkStatus.online;
+      _consecutiveServerFailures = 0;
+      _setStatus(AppNetworkStatus.online);
       return AppNetworkStatus.online;
     }
 
-    try {
-      final anonKey = (dotenv.env['SUPABASE_ANON_KEY'] ?? '').trim();
-      final response = await _dio.get<dynamic>(
-        '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/auth/v1/health',
-        options: Options(
-          headers: {
-            if (anonKey.isNotEmpty) 'apikey': anonKey,
-            if (anonKey.isNotEmpty) 'Authorization': 'Bearer $anonKey',
-          },
-        ),
-      );
-
-      final statusCode = response.statusCode ?? 0;
-      if (statusCode >= 500) {
-        // Server Supabase merespons dengan HTTP 5xx -> Server Down
-        statusNotifier.value = AppNetworkStatus.serverDown;
-        return AppNetworkStatus.serverDown;
+    final anonKey = _readSupabaseAnonKey();
+    var supabaseHealthy = false;
+    for (var attempt = 0; attempt < _maxProbeAttemptsPerCheck; attempt++) {
+      if (attempt > 0 && retryDelay > Duration.zero) {
+        await Future<void>.delayed(retryDelay);
       }
-
-      // Supabase sehat dan merespons normal
-      statusNotifier.value = AppNetworkStatus.online;
-      return AppNetworkStatus.online;
-    } catch (_) {
-      // Supabase tidak merespons (Connection refused, timeout, host lookup failed).
-      // Periksa apakah internet publik user aktif:
-      final hasPublicInternet = await _probePublicInternet();
-      if (hasPublicInternet) {
-        // User memiliki internet, namun Supabase tidak dapat dijangkau -> Server Down
-        statusNotifier.value = AppNetworkStatus.serverDown;
-        return AppNetworkStatus.serverDown;
-      } else {
-        // User tidak memiliki akses internet sama sekali -> No Internet
-        statusNotifier.value = AppNetworkStatus.noInternet;
-        return AppNetworkStatus.noInternet;
+      if (await _probeSupabaseOnce(baseUrl, anonKey)) {
+        supabaseHealthy = true;
+        break;
       }
     }
+
+    if (supabaseHealthy) {
+      _consecutiveServerFailures = 0;
+      _setStatus(AppNetworkStatus.online);
+      return AppNetworkStatus.online;
+    }
+
+    final hasPublicInternet = await _probePublicInternet();
+    if (!hasPublicInternet) {
+      _consecutiveServerFailures = 0;
+      _setStatus(AppNetworkStatus.noInternet);
+      return AppNetworkStatus.noInternet;
+    }
+
+    _consecutiveServerFailures++;
+    final alreadyServerDown =
+        statusNotifier.value == AppNetworkStatus.serverDown;
+    if (alreadyServerDown ||
+        _consecutiveServerFailures >= serverFailureThreshold) {
+      _setStatus(AppNetworkStatus.serverDown);
+      return AppNetworkStatus.serverDown;
+    }
+
+    // Kegagalan tunggal bisa berupa timeout/jitter sementara: biarkan tetap online
+    // dan konfirmasi di pengecekan berikutnya sebelum memblokir layar user.
+    return AppNetworkStatus.online;
   }
 
   /// Backward-compatible wrapper

@@ -16,7 +16,10 @@ void main() {
   });
 
   Widget createWidgetUnderTest() {
-    return const MaterialApp(home: SignInScreen());
+    return const MaterialApp(
+      locale: Locale('id'),
+      home: SignInScreen(),
+    );
   }
 
   group('SignInScreen Widget Tests', () {
@@ -41,8 +44,7 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Informasi'), findsOneWidget);
-      expect(find.text('Masukkan nomor telepon Anda'), findsOneWidget);
+      expect(find.text('Isi Terlebih Dahulu'), findsOneWidget);
     });
   });
 }

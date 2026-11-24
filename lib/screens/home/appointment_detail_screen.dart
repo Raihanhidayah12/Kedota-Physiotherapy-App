@@ -556,16 +556,24 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
               children: [
                 const Icon(Icons.receipt_long_outlined, size: 16, color: _c500),
                 const SizedBox(width: 8),
-                Text(
-                  '${t(context, 'remainingPayment')} : ',
-                  style: const TextStyle(fontSize: 12, color: _ink2),
-                ),
-                Text(
-                  _formatRupiah(widget.item.amountDue),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: _red,
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${t(context, 'remainingPayment')} : ',
+                          style: const TextStyle(fontSize: 12, color: _ink2),
+                        ),
+                        TextSpan(
+                          text: _formatRupiah(widget.item.amountDue),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _red,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -1062,28 +1070,31 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: _bottomBtn(
-                  label: t(context, 'upcomingAppointmentButton'),
-                  color: _canReschedule ? _c500 : _ink3,
-                  onTap: _canReschedule
-                      ? _openReschedule
-                      : () => _showRescheduleUnavailable(),
-                ),
-              ),
-              if (_hasOutstandingPayment) ...[
-                const SizedBox(width: 10),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Expanded(
                   child: _bottomBtn(
-                    label: t(context, 'settlePayment'),
-                    color: _c700,
-                    onTap: _openPayment,
+                    label: t(context, 'upcomingAppointmentButton'),
+                    color: _canReschedule ? _c500 : _ink3,
+                    onTap: _canReschedule
+                        ? _openReschedule
+                        : () => _showRescheduleUnavailable(),
                   ),
                 ),
+                if (_hasOutstandingPayment) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _bottomBtn(
+                      label: t(context, 'settlePayment'),
+                      color: _c700,
+                      onTap: _openPayment,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       );
@@ -1094,26 +1105,29 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: Row(
-            children: [
-              if (_canReschedule) ...[
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_canReschedule) ...[
+                  Expanded(
+                    child: _bottomBtn(
+                      label: t(context, 'rescheduleAppointmentButton'),
+                      color: _c500,
+                      onTap: _openReschedule,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: _bottomBtn(
-                    label: t(context, 'rescheduleAppointmentButton'),
-                    color: _c500,
-                    onTap: _openReschedule,
+                    label: t(context, 'contactCustomerService'),
+                    color: const Color(0xFF5B5FC8),
+                    onTap: _contactCustomerService,
                   ),
                 ),
-                const SizedBox(width: 12),
               ],
-              Expanded(
-                child: _bottomBtn(
-                  label: t(context, 'contactCustomerService'),
-                  color: const Color(0xFF5B5FC8),
-                  onTap: _contactCustomerService,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       );
@@ -1170,7 +1184,8 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
   }) => GestureDetector(
     onTap: onTap,
     child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 15),
+      constraints: const BoxConstraints(minHeight: 50),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 15),
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(14),
@@ -1182,14 +1197,16 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
           ),
         ],
       ),
-      alignment: Alignment.center,
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
+      child: Center(
+        heightFactor: 1.0,
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     ),
@@ -1257,12 +1274,14 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
     children: [
       Icon(icon, size: 16, color: _c500),
       const SizedBox(width: 8),
-      Text(
-        label,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-          color: _ink,
+      Expanded(
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: _ink,
+          ),
         ),
       ),
     ],

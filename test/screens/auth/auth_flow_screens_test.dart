@@ -21,7 +21,10 @@ void main() {
     );
   });
 
-  Widget host(Widget child) => MaterialApp(home: child);
+  Widget host(Widget child) => MaterialApp(
+    locale: const Locale('id'),
+    home: child,
+  );
 
   void useMobileViewport(WidgetTester tester) {
     tester.view.physicalSize = const Size(390, 844);
@@ -100,8 +103,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(TextField), findsNWidgets(3));
-      expect(find.text('Lengkapi Data Diri'), findsOneWidget);
+      expect(find.byType(TextField), findsNWidgets(2));
+      expect(find.text('Daftar Akun'), findsOneWidget);
     });
 
     testWidgets('Google profile screen renders prefilled account data', (
@@ -118,7 +121,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Lengkapi Data Diri'), findsOneWidget);
+      expect(find.text('Daftar Akun'), findsOneWidget);
       expect(find.text('Test User'), findsOneWidget);
       expect(find.text('user@example.com'), findsOneWidget);
     });

@@ -18,10 +18,19 @@ class NetworkStatusGuard extends StatefulWidget {
 
 class _NetworkStatusGuardState extends State<NetworkStatusGuard>
     with WidgetsBindingObserver {
+  static const Duration _onlinePollInterval = Duration(seconds: 30);
+  static const Duration _suspectConfirmInterval = Duration(seconds: 3);
+  static const Duration _recoveryPollInterval = Duration(seconds: 6);
+  static const Duration _connectivityDebounceDelay = Duration(
+    milliseconds: 700,
+  );
+
   Timer? _timer;
+  Timer? _connectivityDebounce;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   AppNetworkStatus _status = AppNetworkStatus.online;
-  bool _isChecking = false;
+  Future<bool>? _inFlightCheck;
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -31,14 +40,12 @@ class _NetworkStatusGuardState extends State<NetworkStatusGuard>
     NetworkStatusService.statusNotifier.addListener(_onNotifierChanged);
 
     _connectivitySubscription = NetworkStatusService.onConnectivityChanged
-        .listen((_) => _checkStatus(), onError: (_) => _checkStatus());
+        .listen(
+          (_) => _scheduleConnectivityRecheck(),
+          onError: (_) => _scheduleConnectivityRecheck(),
+        );
 
     _checkStatus();
-
-    _timer = Timer.periodic(
-      const Duration(seconds: 6),
-      (_) => _checkStatus(),
-    );
   }
 
   void _onNotifierChanged() {
@@ -46,6 +53,35 @@ class _NetworkStatusGuardState extends State<NetworkStatusGuard>
     if (mounted && newStatus != _status) {
       setState(() => _status = newStatus);
     }
+    _scheduleNextCheck();
+  }
+
+  void _scheduleConnectivityRecheck() {
+    if (_disposed) return;
+    _connectivityDebounce?.cancel();
+    _connectivityDebounce = Timer(_connectivityDebounceDelay, () {
+      if (!_disposed && mounted) {
+        _checkStatus();
+      }
+    });
+  }
+
+  void _scheduleNextCheck() {
+    if (_disposed || !mounted) return;
+    _timer?.cancel();
+    final Duration delay;
+    if (_status != AppNetworkStatus.online) {
+      delay = _recoveryPollInterval;
+    } else if (NetworkStatusService.hasPendingServerSuspect) {
+      delay = _suspectConfirmInterval;
+    } else {
+      delay = _onlinePollInterval;
+    }
+    _timer = Timer(delay, () {
+      if (!_disposed && mounted) {
+        _checkStatus();
+      }
+    });
   }
 
   @override
@@ -53,23 +89,45 @@ class _NetworkStatusGuardState extends State<NetworkStatusGuard>
     if (state == AppLifecycleState.resumed) _checkStatus();
   }
 
-  Future<bool> _checkStatus() async {
-    if (_isChecking) return _status == AppNetworkStatus.online;
-    _isChecking = true;
+  Future<bool> _checkStatus({bool forceFresh = false}) async {
+    final existing = _inFlightCheck;
+    if (existing != null) {
+      if (!forceFresh) return existing;
+      try {
+        await existing;
+      } catch (_) {}
+    }
+
+    final future = _runCheck(forceFresh: forceFresh);
+    _inFlightCheck = future;
     try {
-      final currentStatus = await NetworkStatusService.checkStatus();
+      return await future;
+    } finally {
+      if (identical(_inFlightCheck, future)) {
+        _inFlightCheck = null;
+      }
+    }
+  }
+
+  Future<bool> _runCheck({required bool forceFresh}) async {
+    try {
+      final currentStatus = await NetworkStatusService.checkStatus(
+        forceFresh: forceFresh,
+      );
       if (mounted && currentStatus != _status) {
         setState(() => _status = currentStatus);
       }
       return currentStatus == AppNetworkStatus.online;
     } finally {
-      _isChecking = false;
+      _scheduleNextCheck();
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
+    _connectivityDebounce?.cancel();
     _connectivitySubscription?.cancel();
     NetworkStatusService.statusNotifier.removeListener(_onNotifierChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -84,11 +142,15 @@ class _NetworkStatusGuardState extends State<NetworkStatusGuard>
         widget.child,
         if (_status == AppNetworkStatus.noInternet)
           Positioned.fill(
-            child: NoInternetScreen(onRetry: _checkStatus),
+            child: NoInternetScreen(
+              onRetry: () => _checkStatus(forceFresh: true),
+            ),
           )
         else if (_status == AppNetworkStatus.serverDown)
           Positioned.fill(
-            child: ServerDownScreen(onRetry: _checkStatus),
+            child: ServerDownScreen(
+              onRetry: () => _checkStatus(forceFresh: true),
+            ),
           ),
       ],
     );

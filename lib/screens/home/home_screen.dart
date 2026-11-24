@@ -55,6 +55,41 @@ class _HomeBodyState extends State<HomeBody>
   Map<String, dynamic>? _upcomingAppointment;
   bool _hasUnreadNotifications = true;
   int _progressMetricIndex = 0;
+  bool _loadingRehabProgress = false;
+  List<_ProgressMetric> _progressMetrics = [
+    const _ProgressMetric(
+      key: 'painScaleDropdown',
+      yLabelKey: 'painLevel',
+      data: [],
+      sessionLabels: [],
+      trendDown: true,
+      defaultMax: 10.0,
+    ),
+    const _ProgressMetric(
+      key: 'romLabel',
+      yLabelKey: 'romLabel',
+      data: [],
+      sessionLabels: [],
+      trendDown: false,
+      defaultMax: 120.0,
+    ),
+    const _ProgressMetric(
+      key: 'muscleStrength',
+      yLabelKey: 'muscleStrength',
+      data: [],
+      sessionLabels: [],
+      trendDown: false,
+      defaultMax: 5.0,
+    ),
+    const _ProgressMetric(
+      key: 'odiLabel',
+      yLabelKey: 'odiLabel',
+      data: [],
+      sessionLabels: [],
+      trendDown: true,
+      defaultMax: 50.0,
+    ),
+  ];
   final Set<int> _completedTasks = {};
 
   // number of staggered sections:
@@ -147,6 +182,7 @@ class _HomeBodyState extends State<HomeBody>
     });
     _loadProfile();
     _loadUpcomingAppointment();
+    _loadRehabProgress();
     _loadNotificationReadState();
     _loadCompletedTasks();
   }
@@ -221,6 +257,7 @@ class _HomeBodyState extends State<HomeBody>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadCompletedTasks();
+      _loadRehabProgress();
     }
   }
 
@@ -235,6 +272,7 @@ class _HomeBodyState extends State<HomeBody>
       if (mounted) _staggerCtrl.forward();
     });
     _loadCompletedTasks();
+    _loadRehabProgress();
   }
 
   Future<void> _loadProfile() async {
@@ -331,6 +369,123 @@ class _HomeBodyState extends State<HomeBody>
     }
   }
 
+  Future<void> _loadRehabProgress() async {
+    try {
+      final service = SupabaseAuthService();
+      final user = service.client.auth.currentUser;
+      if (user == null) return;
+      if (mounted) setState(() => _loadingRehabProgress = true);
+
+      final rows = await service.client
+          .from('appointments')
+          .select(
+            'id, appointment_date, appointment_time, appointment_status, vas_score, rom_score, mmt_score, odi_score, session_count',
+          )
+          .eq('booker_id', user.id)
+          .order('appointment_date', ascending: true)
+          .order('appointment_time', ascending: true);
+
+      final completedRows = <Map<String, dynamic>>[];
+      for (final raw in rows as List) {
+        final row = raw as Map<String, dynamic>;
+        final status = row['appointment_status']?.toString();
+        final hasScore = row['vas_score'] != null ||
+            row['rom_score'] != null ||
+            row['mmt_score'] != null ||
+            row['odi_score'] != null;
+        if (status == 'completed' || hasScore) {
+          completedRows.add(row);
+        }
+      }
+
+      final vasData = <double>[];
+      final vasLabels = <String>[];
+      final romData = <double>[];
+      final romLabels = <String>[];
+      final mmtData = <double>[];
+      final mmtLabels = <String>[];
+      final odiData = <double>[];
+      final odiLabels = <String>[];
+
+      for (var i = 0; i < completedRows.length; i++) {
+        final row = completedRows[i];
+        final label = 'S${i + 1}';
+        final vas = _nullableDouble(row['vas_score']);
+        final rom = _nullableDouble(row['rom_score']);
+        final mmt = _nullableDouble(row['mmt_score']);
+        final odi = _nullableDouble(row['odi_score']);
+
+        if (vas != null) {
+          vasData.add(vas);
+          vasLabels.add(label);
+        }
+        if (rom != null) {
+          romData.add(rom);
+          romLabels.add(label);
+        }
+        if (mmt != null) {
+          mmtData.add(mmt);
+          mmtLabels.add(label);
+        }
+        if (odi != null) {
+          odiData.add(odi);
+          odiLabels.add(label);
+        }
+      }
+
+      final metrics = <_ProgressMetric>[
+        _ProgressMetric(
+          key: 'painScaleDropdown',
+          yLabelKey: 'painLevel',
+          data: vasData,
+          sessionLabels: vasLabels,
+          trendDown: true,
+          defaultMax: 10.0,
+        ),
+        _ProgressMetric(
+          key: 'romLabel',
+          yLabelKey: 'romLabel',
+          data: romData,
+          sessionLabels: romLabels,
+          trendDown: false,
+          defaultMax: 120.0,
+        ),
+        _ProgressMetric(
+          key: 'muscleStrength',
+          yLabelKey: 'muscleStrength',
+          data: mmtData,
+          sessionLabels: mmtLabels,
+          trendDown: false,
+          defaultMax: 5.0,
+        ),
+        _ProgressMetric(
+          key: 'odiLabel',
+          yLabelKey: 'odiLabel',
+          data: odiData,
+          sessionLabels: odiLabels,
+          trendDown: true,
+          defaultMax: 50.0,
+        ),
+      ];
+
+      if (mounted) {
+        setState(() {
+          _progressMetrics = metrics;
+          _loadingRehabProgress = false;
+        });
+      }
+    } catch (error) {
+      debugPrint('Home rehab progress load failed: $error');
+      if (mounted) setState(() => _loadingRehabProgress = false);
+    }
+  }
+
+  double? _nullableDouble(dynamic val) {
+    if (val == null) return null;
+    if (val is num) return val.toDouble();
+    return double.tryParse(val.toString());
+  }
+
   String? _firstNonEmpty(List<dynamic> values) {
     for (final v in values) {
       final t = v?.toString().trim() ?? '';
@@ -350,46 +505,59 @@ class _HomeBodyState extends State<HomeBody>
         color: _bg,
         child: Stack(
           children: [
-            CustomScrollView(
-              slivers: [
-                _buildSliverHeader(),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate([
-                      const SizedBox(height: 16),
-                      _fadeSlide(
-                        0,
-                        _buildSectionRow(
-                          t(context, 'upcomingAppointment'),
-                          t(context, 'seeAll'),
-                          onAction: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const MainScreen(
-                                initialIndex: 1,
-                                initialHistoryFilter: 1,
+            RefreshIndicator(
+              color: _c700,
+              onRefresh: () async {
+                await Future.wait([
+                  _loadProfile(),
+                  _loadUpcomingAppointment(),
+                  _loadRehabProgress(),
+                  _loadCompletedTasks(),
+                  _loadNotificationReadState(),
+                ]);
+              },
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  _buildSliverHeader(),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate([
+                        const SizedBox(height: 16),
+                        _fadeSlide(
+                          0,
+                          _buildSectionRow(
+                            t(context, 'upcomingAppointment'),
+                            t(context, 'seeAll'),
+                            onAction: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const MainScreen(
+                                  initialIndex: 1,
+                                  initialHistoryFilter: 1,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      _fadeSlide(0, _buildAppointmentCard()),
-                      const SizedBox(height: 28),
-                      _fadeSlide(
-                        1,
-                        _buildSectionRow(t(context, 'independentTasks'), null),
-                      ),
-                      const SizedBox(height: 14),
-                      _fadeSlide(1, _buildTasksCard()),
-                      const SizedBox(height: 28),
-                      _fadeSlide(2, _buildProgressCard()),
-                      const SizedBox(height: 28),
-                      _fadeSlide(3, _buildTipsCard()),
-                    ]),
+                        const SizedBox(height: 12),
+                        _fadeSlide(0, _buildAppointmentCard()),
+                        const SizedBox(height: 28),
+                        _fadeSlide(
+                          1,
+                          _buildSectionRow(t(context, 'independentTasks'), null),
+                        ),
+                        const SizedBox(height: 14),
+                        _fadeSlide(1, _buildTasksCard()),
+                        const SizedBox(height: 28),
+                        _fadeSlide(2, _buildProgressCard()),
+                        const SizedBox(height: 28),
+                        _fadeSlide(3, _buildTipsCard()),
+                      ]),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             // search results overlay
             if (_isSearching) _buildSearchOverlay(),
@@ -1398,36 +1566,11 @@ class _HomeBodyState extends State<HomeBody>
 
   // ── progress card ─────────────────────────────────────────────────────────
 
-  // Data per metrik: tren menurun (nyeri, ODI) atau naik (ROM, kekuatan)
-  static const _progressMetrics = [
-    _ProgressMetric(
-      key: 'painScaleDropdown',
-      yLabelKey: 'painLevel',
-      data: [9.0, 8.5, 7.8, 7.0, 6.0, 5.0, 4.2, 3.5, 2.8],
-      trendDown: true, // nilai makin kecil = makin baik
-    ),
-    _ProgressMetric(
-      key: 'romLabel',
-      yLabelKey: 'romLabel',
-      data: [40.0, 50.0, 58.0, 68.0, 76.0, 84.0, 90.0, 100.0, 110.0],
-      trendDown: false, // nilai makin besar = makin baik
-    ),
-    _ProgressMetric(
-      key: 'muscleStrength',
-      yLabelKey: 'muscleStrength',
-      data: [1.5, 2.0, 2.5, 2.8, 3.2, 3.5, 3.8, 4.0, 4.5],
-      trendDown: false,
-    ),
-    _ProgressMetric(
-      key: 'odiLabel',
-      yLabelKey: 'odiLabel',
-      data: [42.0, 38.0, 34.0, 30.0, 26.0, 22.0, 17.0, 12.0, 8.0],
-      trendDown: true,
-    ),
-  ];
-
   Widget _buildProgressCard() {
-    final metric = _progressMetrics[_progressMetricIndex];
+    final metric = _progressMetrics[
+        _progressMetricIndex.clamp(0, _progressMetrics.length - 1)];
+    final hasData = metric.data.isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1503,6 +1646,7 @@ class _HomeBodyState extends State<HomeBody>
         const SizedBox(height: 14),
         // ── Grafik DI DALAM card ─────────────────────────────────────────
         Container(
+          width: double.infinity,
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
           decoration: BoxDecoration(
             color: Colors.white,
@@ -1515,18 +1659,76 @@ class _HomeBodyState extends State<HomeBody>
               ),
             ],
           ),
-          child: SizedBox(
-            height: 185,
-            child: CustomPaint(
-              painter: _RehabProgressPainter(
-                yLabel: t(context, metric.yLabelKey),
-                xLabel: t(context, 'session'),
-                data: metric.data,
-                trendDown: metric.trendDown,
-              ),
-              child: const SizedBox.expand(),
-            ),
-          ),
+          child: _loadingRehabProgress
+              ? const SizedBox(
+                  height: 185,
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      color: _c500,
+                      strokeWidth: 2.5,
+                    ),
+                  ),
+                )
+              : !hasData
+                  ? SizedBox(
+                      height: 185,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 44,
+                                height: 44,
+                                decoration: const BoxDecoration(
+                                  color: _c100,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.show_chart_rounded,
+                                  size: 24,
+                                  color: _c700,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                t(context, 'noRehabDataYet'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _ink,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                t(context, 'progressAfterTherapistInput'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: _ink3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : SizedBox(
+                      height: 185,
+                      child: CustomPaint(
+                        painter: _RehabProgressPainter(
+                          yLabel: t(context, metric.yLabelKey),
+                          xLabel: t(context, 'session'),
+                          data: metric.data,
+                          sessionLabels: metric.sessionLabels,
+                          trendDown: metric.trendDown,
+                          defaultMax: metric.defaultMax,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
         ),
       ],
     );
@@ -1618,13 +1820,17 @@ class _ProgressMetric {
   final String key; // localization key untuk label dropdown
   final String yLabelKey; // localization key untuk Y-axis label
   final List<double> data;
-  final bool trendDown; // true = nilai kecil lebih baik (nyeri, ODI)
+  final List<String> sessionLabels;
+  final bool trendDown; // true = nilai makin kecil = makin baik
+  final double defaultMax;
 
   const _ProgressMetric({
     required this.key,
     required this.yLabelKey,
     required this.data,
+    required this.sessionLabels,
     required this.trendDown,
+    required this.defaultMax,
   });
 }
 
@@ -1634,47 +1840,47 @@ class _RehabProgressPainter extends CustomPainter {
   final String yLabel;
   final String xLabel;
   final List<double> data;
+  final List<String> sessionLabels;
   final bool trendDown;
+  final double defaultMax;
 
   const _RehabProgressPainter({
     required this.yLabel,
     required this.xLabel,
     required this.data,
+    required this.sessionLabels,
     required this.trendDown,
+    required this.defaultMax,
   });
-
-  static const _sessions = [
-    'S1',
-    'S2',
-    'S3',
-    'S4',
-    'S5',
-    'S6',
-    'S7',
-    'S8',
-    'S9',
-  ];
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (data.isEmpty) return;
+
     const padL = 42.0; // ruang untuk label Y + judul rotated
-    const padR = 10.0;
-    const padT = 8.0;
+    const padR = 14.0;
+    const padT = 10.0;
     const padB = 32.0;
     final chartW = size.width - padL - padR;
     final chartH = size.height - padT - padB;
 
-    // Hitung min/max dari data aktual dengan sedikit padding
+    // Hitung min/max dari data aktual
     final dataMax = data.reduce((a, b) => a > b ? a : b);
-    final dataMin = data.reduce((a, b) => a < b ? a : b);
-    final range = (dataMax - dataMin).clamp(1.0, double.infinity);
-    final maxVal = dataMax + range * 0.1;
-    final minVal = (dataMin - range * 0.1).clamp(0.0, double.infinity);
+    final effectiveMax = defaultMax > 0 && defaultMax >= dataMax
+        ? defaultMax
+        : (dataMax * 1.15).ceilToDouble();
+    final maxVal = effectiveMax;
+    final minVal = 0.0;
+    final range = (maxVal - minVal).clamp(1.0, double.infinity);
     const steps = 5;
 
-    double xOf(int i) => padL + i * chartW / (data.length - 1);
+    double xOf(int i) {
+      if (data.length <= 1) return padL + chartW / 2;
+      return padL + i * chartW / (data.length - 1);
+    }
+
     double yOf(double v) =>
-        padT + chartH - (v - minVal) / (maxVal - minVal) * chartH;
+        padT + chartH - ((v - minVal) / range).clamp(0.0, 1.0) * chartH;
 
     // ── grid lines & Y axis labels ────────────────────────────────────────
     final gridPaint = Paint()
@@ -1687,9 +1893,12 @@ class _RehabProgressPainter extends CustomPainter {
 
       // Y label (10, 8, 6, 4, 2, 0)
       final val = maxVal - i * (maxVal / steps);
+      final labelText = val == val.roundToDouble()
+          ? val.toInt().toString()
+          : val.toStringAsFixed(1);
       final tp = TextPainter(
         text: TextSpan(
-          text: val.toInt().toString(),
+          text: labelText,
           style: const TextStyle(fontSize: 9, color: Color(0xFF8AA8AC)),
         ),
         textDirection: TextDirection.ltr,
@@ -1712,76 +1921,115 @@ class _RehabProgressPainter extends CustomPainter {
     yTitlePainter.paint(canvas, Offset.zero);
     canvas.restore();
 
-    // ── gradient fill ─────────────────────────────────────────────────────
-    final fillPath = Path();
-    fillPath.moveTo(xOf(0), yOf(data[0]));
-    for (var i = 1; i < data.length; i++) {
-      final cpx = (xOf(i - 1) + xOf(i)) / 2;
-      fillPath.cubicTo(
-        cpx,
-        yOf(data[i - 1]),
-        cpx,
-        yOf(data[i]),
-        xOf(i),
-        yOf(data[i]),
-      );
-    }
-    fillPath.lineTo(xOf(data.length - 1), padT + chartH);
-    fillPath.lineTo(xOf(0), padT + chartH);
-    fillPath.close();
+    if (data.length == 1) {
+      // Single session: draw reference line and centered point
+      final cx = xOf(0);
+      final cy = yOf(data[0]);
 
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          const Color(0xFF00A79D).withValues(alpha: 0.22),
-          const Color(0xFF00A79D).withValues(alpha: 0.0),
-        ],
-      ).createShader(Rect.fromLTWH(0, padT, size.width, chartH));
-    canvas.drawPath(fillPath, fillPaint);
+      final refLinePaint = Paint()
+        ..color = const Color(0xFF00A79D).withValues(alpha: 0.25)
+        ..strokeWidth = 1.5
+        ..style = PaintingStyle.stroke;
+      canvas.drawLine(Offset(padL, cy), Offset(size.width - padR, cy), refLinePaint);
 
-    // ── line ──────────────────────────────────────────────────────────────
-    final linePath = Path();
-    linePath.moveTo(xOf(0), yOf(data[0]));
-    for (var i = 1; i < data.length; i++) {
-      final cpx = (xOf(i - 1) + xOf(i)) / 2;
-      linePath.cubicTo(
-        cpx,
-        yOf(data[i - 1]),
-        cpx,
-        yOf(data[i]),
-        xOf(i),
-        yOf(data[i]),
-      );
-    }
-    canvas.drawPath(
-      linePath,
-      Paint()
-        ..color = const Color(0xFF00A79D)
-        ..strokeWidth = 2.0
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round,
-    );
-
-    // ── dots ──────────────────────────────────────────────────────────────
-    for (var i = 0; i < data.length; i++) {
-      final cx = xOf(i);
-      final cy = yOf(data[i]);
       canvas.drawCircle(
         Offset(cx, cy),
-        3.0,
+        4.5,
         Paint()..color = const Color(0xFF007F78),
       );
-      canvas.drawCircle(Offset(cx, cy), 1.5, Paint()..color = Colors.white);
+      canvas.drawCircle(Offset(cx, cy), 2.0, Paint()..color = Colors.white);
+
+      final valStr = data[0] == data[0].roundToDouble()
+          ? data[0].toInt().toString()
+          : data[0].toStringAsFixed(1);
+      final valPainter = TextPainter(
+        text: TextSpan(
+          text: valStr,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF007F78),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      valPainter.paint(canvas, Offset(cx - valPainter.width / 2, cy - 16));
+    } else {
+      // ── gradient fill ─────────────────────────────────────────────────────
+      final fillPath = Path();
+      fillPath.moveTo(xOf(0), yOf(data[0]));
+      for (var i = 1; i < data.length; i++) {
+        final cpx = (xOf(i - 1) + xOf(i)) / 2;
+        fillPath.cubicTo(
+          cpx,
+          yOf(data[i - 1]),
+          cpx,
+          yOf(data[i]),
+          xOf(i),
+          yOf(data[i]),
+        );
+      }
+      fillPath.lineTo(xOf(data.length - 1), padT + chartH);
+      fillPath.lineTo(xOf(0), padT + chartH);
+      fillPath.close();
+
+      final fillPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFF00A79D).withValues(alpha: 0.22),
+            const Color(0xFF00A79D).withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromLTWH(0, padT, size.width, chartH));
+      canvas.drawPath(fillPath, fillPaint);
+
+      // ── line ──────────────────────────────────────────────────────────────
+      final linePath = Path();
+      linePath.moveTo(xOf(0), yOf(data[0]));
+      for (var i = 1; i < data.length; i++) {
+        final cpx = (xOf(i - 1) + xOf(i)) / 2;
+        linePath.cubicTo(
+          cpx,
+          yOf(data[i - 1]),
+          cpx,
+          yOf(data[i]),
+          xOf(i),
+          yOf(data[i]),
+        );
+      }
+      canvas.drawPath(
+        linePath,
+        Paint()
+          ..color = const Color(0xFF00A79D)
+          ..strokeWidth = 2.0
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round,
+      );
+
+      // ── dots ──────────────────────────────────────────────────────────────
+      for (var i = 0; i < data.length; i++) {
+        final cx = xOf(i);
+        final cy = yOf(data[i]);
+        canvas.drawCircle(
+          Offset(cx, cy),
+          3.5,
+          Paint()..color = const Color(0xFF007F78),
+        );
+        canvas.drawCircle(Offset(cx, cy), 1.8, Paint()..color = Colors.white);
+      }
     }
 
     // ── X axis session labels ─────────────────────────────────────────────
-    for (var i = 0; i < _sessions.length; i++) {
+    for (var i = 0; i < sessionLabels.length && i < data.length; i++) {
       final tp = TextPainter(
         text: TextSpan(
-          text: _sessions[i],
-          style: const TextStyle(fontSize: 8, color: Color(0xFF8AA8AC)),
+          text: sessionLabels[i],
+          style: const TextStyle(
+            fontSize: 8,
+            color: Color(0xFF8AA8AC),
+            fontWeight: FontWeight.w600,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -1804,5 +2052,8 @@ class _RehabProgressPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RehabProgressPainter old) =>
-      old.data != data || old.yLabel != yLabel;
+      old.data != data ||
+      old.sessionLabels != sessionLabels ||
+      old.yLabel != yLabel ||
+      old.defaultMax != defaultMax;
 }

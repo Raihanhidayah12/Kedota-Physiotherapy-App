@@ -17,9 +17,10 @@ class ClientErrorLogService {
     required int statusCode,
     String? message,
   }) async {
-    // Laporkan server down ke network guard UI
-    if (statusCode >= 500) {
-      NetworkStatusService.reportServerDown();
+    // Verifikasi kesehatan server Supabase terlebih dahulu sebelum menampilkan
+    // layar maintenance, agar gangguan 1 endpoint tidak memblokir seluruh aplikasi.
+    if (statusCode >= 500 && statusCode <= 599) {
+      NetworkStatusService.verifyHealthOnError().ignore();
     }
 
     try {
@@ -71,12 +72,15 @@ class ClientErrorLogService {
     required String method,
     required String path,
   }) {
-    final code = error.code != null ? int.tryParse(error.code!) : null;
-    // PostgrestException.code is the Postgres error code (e.g. "23505"), NOT
-    // the HTTP status code.  The HTTP status lives in error.details or the
-    // message prefix.  We check the details field as a fallback.
-    final httpCode = _extractHttpStatus(error.message) ??
-        _extractHttpStatus(error.details?.toString() ?? '') ??
+    final codeStr = error.code?.trim();
+    // PostgrestException.code is normally a Postgres SQLSTATE (5 chars e.g.
+    // "23505"), NOT an HTTP status code. Only treat it as an HTTP status if
+    // it is strictly a 3-digit HTTP 5xx code.
+    final code = (codeStr != null && codeStr.length == 3)
+        ? int.tryParse(codeStr)
+        : null;
+    final httpCode = extractHttpStatus(error.message) ??
+        extractHttpStatus(error.details?.toString() ?? '') ??
         code;
 
     if (httpCode != null && httpCode >= 500 && httpCode <= 599) {
@@ -93,13 +97,13 @@ class ClientErrorLogService {
   }
 
   /// Generic catcher for unknown errors that may wrap a 5xx HTTP response.
-  /// Parses the stringified error for an HTTP status in the 500–599 range.
+  /// Parses the stringified error for an explicit HTTP status in 500–599.
   bool logIfUnknownServerError(
     Object error, {
     required String method,
     required String path,
   }) {
-    final code = _extractHttpStatus(error.toString());
+    final code = extractHttpStatus(error.toString());
     if (code != null && code >= 500 && code <= 599) {
       debugPrint('Supabase unknown 5xx: $code $method $path – $error');
       _sendFireAndForget(
@@ -132,9 +136,17 @@ class ClientErrorLogService {
     ).ignore();
   }
 
-  /// Extract the first 3-digit HTTP status code (500–599) found in [text].
-  int? _extractHttpStatus(String text) {
-    final match = RegExp(r'\b(5\d{2})\b').firstMatch(text);
+  static final RegExp _httpStatusPattern = RegExp(
+    r'(?:\b(?:http(?:/[\d.]+)?|status(?:[\s_-]*code)?)\b["\x27]?\s*(?:\bof\b\s*|[:=]\s*|\s+))(5\d{2})\b',
+    caseSensitive: false,
+  );
+
+  /// Extract the first explicit HTTP status code (500–599) found in [text],
+  /// ignoring unrelated numbers such as pixel dimensions or line numbers.
+  @visibleForTesting
+  static int? extractHttpStatus(String text) {
+    if (text.isEmpty) return null;
+    final match = _httpStatusPattern.firstMatch(text);
     if (match == null) return null;
     return int.tryParse(match.group(1)!);
   }
