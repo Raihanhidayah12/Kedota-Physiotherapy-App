@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/chat_message.dart';
+import '../utils/rest_crypto.dart';
+import '../utils/rest_crypto_interceptor.dart';
 
 /// Why a message could not be answered. Maps the `ai-chat` Edge Function's
 /// error codes; see supabase/functions/README.md.
@@ -56,25 +61,104 @@ class AiChatService {
   /// Slightly longer than the Edge Function's own 45 s limit for n8n.
   static const requestTimeout = Duration(seconds: 55);
 
-  final AiChatInvoker _invoke;
+  late final AiChatInvoker _invoke;
   final SupabaseClient? _client;
+  final Dio? _dio;
+  final String? _baseUrlOverride;
+  final String? _publishableKeyOverride;
+  final String? Function()? _accessTokenProvider;
 
-  AiChatService({AiChatInvoker? invoker, this._client})
-    : _invoke = invoker ?? _invokeEdgeFunction;
+  AiChatService({
+    AiChatInvoker? invoker,
+    this._client,
+    Dio? dio,
+    String? baseUrl,
+    String? publishableKey,
+    this._accessTokenProvider,
+  }) : _dio = dio == null ? null : createRestCryptoDio(dio: dio),
+       _baseUrlOverride = baseUrl,
+       _publishableKeyOverride = publishableKey {
+    _invoke = invoker ?? _invokeEdgeFunction;
+  }
+
+  Dio? _defaultDio;
+
+  Dio get _encryptedDio => _defaultDio ??= _dio ?? createRestCryptoDio();
 
   SupabaseClient get _db => _client ?? Supabase.instance.client;
 
-  static Future<AiChatResponse> _invokeEdgeFunction(
+  String get _functionUrl {
+    final envUrl = dotenv.isInitialized ? dotenv.env['SUPABASE_URL'] : null;
+    final raw =
+        (_baseUrlOverride ??
+                envUrl ??
+                const String.fromEnvironment(
+                  'SUPABASE_URL',
+                  defaultValue: 'https://wwmctqhbqpsbkyxkeaqv.supabase.co',
+                ))
+            .trim()
+            .replaceFirst(RegExp(r'/+$'), '');
+    return '$raw/functions/v1/$functionName';
+  }
+
+  String get _publishableKey {
+    final envKey = dotenv.isInitialized
+        ? dotenv.env['SUPABASE_ANON_KEY']
+        : null;
+    return (_publishableKeyOverride ??
+            envKey ??
+            const String.fromEnvironment(
+              'SUPABASE_ANON_KEY',
+              defaultValue: 'sb_publishable_UgW9oHNC_Fzc7fUEFyecoQ_DUUqM25k',
+            ))
+        .trim();
+  }
+
+  Future<AiChatResponse> _invokeEdgeFunction(
     Map<String, dynamic> body,
   ) async {
+    final accessToken =
+        _accessTokenProvider?.call() ?? _db.auth.currentSession?.accessToken;
+    final apiKey = _publishableKey;
     try {
-      final response = await Supabase.instance.client.functions.invoke(
-        functionName,
-        body: body,
+      final response = await _encryptedDio.post<dynamic>(
+        _functionUrl,
+        data: body,
+        options: Options(
+          headers: {
+            if (accessToken != null && accessToken.isNotEmpty)
+              'Authorization': 'Bearer $accessToken',
+            if (apiKey.isNotEmpty) 'apikey': apiKey,
+            'Content-Type': 'application/json',
+          },
+          sendTimeout: requestTimeout,
+          receiveTimeout: requestTimeout,
+          validateStatus: (_) => true,
+        ),
       );
-      return (status: response.status, data: response.data);
-    } on FunctionException catch (error) {
-      return (status: error.status, data: error.details);
+      var data = response.data;
+      if (data is String && data.isNotEmpty) {
+        try {
+          data = jsonDecode(data);
+        } catch (_) {
+          // Leave raw string for _errorFrom fallback.
+        }
+      }
+      return (status: response.statusCode ?? 500, data: data);
+    } on DioException catch (error) {
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout) {
+        throw TimeoutException('ai-chat request timed out');
+      }
+      if (error.error is SecurityException ||
+          error.type == DioExceptionType.badResponse ||
+          error.error?.toString().contains('RestCrypto') == true ||
+          error.error?.toString().contains('SecurityException') == true) {
+        debugPrint('ai-chat encryption/integrity error: ${error.error}');
+        throw const AiChatException(AiChatError.unknown);
+      }
+      rethrow;
     }
   }
 
@@ -107,6 +191,8 @@ class AiChatService {
       }).timeout(requestTimeout);
     } on TimeoutException {
       throw const AiChatException(AiChatError.aiTimeout);
+    } on AiChatException {
+      rethrow;
     } catch (error) {
       // Non-HTTP failures (no connection, DNS, TLS) surface here; HTTP
       // errors arrive as a status in the response.

@@ -1,9 +1,57 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kedotaapp/models/chat_message.dart';
 import 'package:kedotaapp/services/ai_chat_service.dart';
+import 'package:kedotaapp/utils/rest_crypto.dart';
+
+const _testEncryptKey =
+    'deadbeefcafebabe0123456789abcdef0123456789abcdef0123456789abcdef';
+const _testHmacKey =
+    'feedfacedeadbeefcafebabefeedface0123456789abcdef0123456789abcdef01';
+
+class _StubAiChatAdapter implements HttpClientAdapter {
+  _StubAiChatAdapter({
+    required this.statusCode,
+    required this.responseBody,
+    this.headers = const {},
+  });
+
+  final int statusCode;
+  final String responseBody;
+  final Map<String, List<String>> headers;
+  RequestOptions? lastOptions;
+  dynamic lastWireBody;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    lastOptions = options;
+    if (requestStream != null) {
+      final chunks = await requestStream.toList();
+      final raw = utf8.decode([for (final chunk in chunks) ...chunk]);
+      lastWireBody = jsonDecode(raw);
+    }
+    return ResponseBody.fromString(
+      responseBody,
+      statusCode,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+        ...headers,
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 const _conversationId = '3f1d2c4b-8a9e-4f10-9b2a-1c2d3e4f5a6b';
 const _clientId = '0b6f1e2a-7c3d-4e5f-8a9b-0c1d2e3f4a5b';
@@ -164,6 +212,113 @@ void main() {
       expect(action.serviceType, isNull);
       expect(action.city, 'Surabaya');
       expect(action.complaint, isNull);
+    });
+  });
+
+  group('AiChatService encrypted transport (RestCrypto)', () {
+    setUpAll(() {
+      dotenv.testLoad(
+        fileInput: '''
+REST_ENCRYPT_KEY=$_testEncryptKey
+REST_HMAC_KEY=$_testHmacKey
+''',
+      );
+    });
+
+    test('encrypts request payload and decrypts encrypted 200 response', () async {
+      final encryptedReply = RestCrypto.encryptPayload({
+        'conversation_id': _conversationId,
+        'message': {
+          'id': 77,
+          'role': 'assistant',
+          'content': 'Jadwal tersedia besok pukul 10:00 WIB.',
+          'created_at': '2026-11-26T04:00:00.000Z',
+        },
+        'handover': false,
+        'action': {'type': 'none'},
+      });
+
+      final adapter = _StubAiChatAdapter(
+        statusCode: 200,
+        responseBody: jsonEncode(encryptedReply),
+        headers: const {
+          'X-Encrypted': ['1'],
+          'X-Encryption': ['AES-256-CBC'],
+        },
+      );
+      final dio = Dio()..httpClientAdapter = adapter;
+      final service = AiChatService(
+        dio: dio,
+        baseUrl: 'https://example.test',
+        publishableKey: 'test-anon-key',
+        accessTokenProvider: () => 'test-user-jwt',
+      );
+
+      final reply = await _send(service);
+
+      expect(adapter.lastOptions?.headers['X-Encrypted'], '1');
+      expect(adapter.lastOptions?.headers['X-Encryption'], 'AES-256-CBC');
+      expect(adapter.lastOptions?.headers['Authorization'], 'Bearer test-user-jwt');
+      final wireBody = Map<String, dynamic>.from(adapter.lastWireBody as Map);
+      expect(wireBody.keys, containsAll(['data', 'iv', 'sig']));
+      expect(jsonEncode(wireBody), isNot(contains('Berapa harga 3x sesi?')));
+      final decryptedReq = RestCrypto.decryptPayload(wireBody);
+      expect(decryptedReq['message'], 'Berapa harga 3x sesi?');
+      expect(reply.conversationId, _conversationId);
+      expect(reply.message.id, 77);
+      expect(reply.message.content, 'Jadwal tersedia besok pukul 10:00 WIB.');
+    });
+
+    test('rejects tampered encrypted ai-chat response', () async {
+      final encryptedReply = RestCrypto.encryptPayload({
+        'conversation_id': _conversationId,
+        'message': {
+          'id': 78,
+          'role': 'assistant',
+          'content': 'Halo',
+          'created_at': '2026-11-26T04:00:00.000Z',
+        },
+      });
+      encryptedReply['sig'] = '0' * 64;
+
+      final adapter = _StubAiChatAdapter(
+        statusCode: 200,
+        responseBody: jsonEncode(encryptedReply),
+        headers: const {
+          'X-Encrypted': ['1'],
+        },
+      );
+      final service = AiChatService(
+        dio: Dio()..httpClientAdapter = adapter,
+        baseUrl: 'https://example.test',
+        publishableKey: 'test-anon-key',
+        accessTokenProvider: () => 'test-user-jwt',
+      );
+
+      expect(_send(service), _throwsChatError(AiChatError.unknown));
+    });
+
+    test('rejects unencrypted plaintext 200 ai-chat response', () async {
+      final adapter = _StubAiChatAdapter(
+        statusCode: 200,
+        responseBody: jsonEncode({
+          'conversation_id': _conversationId,
+          'message': {
+            'id': 79,
+            'role': 'assistant',
+            'content': 'Plaintext downgrade attempt',
+            'created_at': '2026-11-26T04:00:00.000Z',
+          },
+        }),
+      );
+      final service = AiChatService(
+        dio: Dio()..httpClientAdapter = adapter,
+        baseUrl: 'https://example.test',
+        publishableKey: 'test-anon-key',
+        accessTokenProvider: () => 'test-user-jwt',
+      );
+
+      expect(_send(service), _throwsChatError(AiChatError.unknown));
     });
   });
 }

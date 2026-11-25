@@ -570,23 +570,34 @@ class _MembershipBodyState extends State<MembershipBody>
         controller: _contentCtrl,
         index: 2,
         totalItems: totalStages,
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                t(context, 'membershipBenefitSectionTitle'),
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                  color: _ink,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t(context, 'membershipBenefitSectionTitle'),
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: _ink,
+                  ),
                 ),
               ),
-            ),
-            Text(
-              t(context, 'membershipRenewedMonthlyLabel'),
-              style: const TextStyle(fontSize: 11.5, color: _ink3),
-            ),
-          ],
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * 0.55,
+                ),
+                child: Text(
+                  t(context, 'membershipRenewedMonthlyLabel'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 11.5, color: _ink3),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       const SizedBox(height: 12),
@@ -691,22 +702,36 @@ class _MembershipBodyState extends State<MembershipBody>
             ],
           ),
           const SizedBox(height: 18),
-          Row(
-            children: [
-              Text(
-                t(context, 'membershipActiveUntilLabel'),
-                style: const TextStyle(fontSize: 11.5, color: _ink2),
-              ),
-              const Spacer(),
-              Text(
-                validUntilText,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: _ink2,
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t(context, 'membershipActiveUntilLabel'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: _ink2),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.58,
+                  ),
+                  child: Text(
+                    validUntilText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _ink2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -754,12 +779,16 @@ class _MembershipBodyState extends State<MembershipBody>
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      RewardVoucher.formatRupiah(animatedAmount),
-                      style: const TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        color: _teal,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        RewardVoucher.formatRupiah(animatedAmount),
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          color: _teal,
+                        ),
                       ),
                     ),
                   ],

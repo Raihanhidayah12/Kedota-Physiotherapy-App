@@ -183,8 +183,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       // TITLE & DESCRIPTION TEXT
                       Expanded(
                         flex: 4,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.start,
                             children: [
@@ -221,8 +222,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                   height: 1.45,
                                 ),
                               ),
-
-                              const Spacer(),
                             ],
                           ),
                         ),

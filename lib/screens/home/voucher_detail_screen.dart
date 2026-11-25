@@ -406,33 +406,38 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen>
                   ),
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      t(context, 'voucherMaxDiscountLabel'),
-                      style: const TextStyle(fontSize: 11, color: _ink3),
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          voucher.maxDiscountLabel,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: _ink,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        t(context, 'voucherMaxDiscountLabel'),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 11, color: _ink3),
+                      ),
+                      const SizedBox(height: 3),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        runSpacing: 2,
+                        children: [
+                          Text(
+                            voucher.maxDiscountLabel,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: _ink,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          t(context, 'voucherTncApplyNote'),
-                          style: const TextStyle(fontSize: 9.5, color: _ink3),
-                        ),
-                      ],
-                    ),
-                  ],
+                          Text(
+                            t(context, 'voucherTncApplyNote'),
+                            style: const TextStyle(fontSize: 9.5, color: _ink3),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

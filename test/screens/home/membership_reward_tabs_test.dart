@@ -165,7 +165,7 @@ void main() {
                   'max_therapy_count': 1,
                   'custom_label': 'Gratis Terapi',
                   'points_cost': 1,
-                  'valid_until': '2027-06-30',
+                  'valid_until': '2026-12-26',
                   'status': 'active',
                   'source': 'membership',
                   'used_count': 0,
@@ -181,7 +181,7 @@ void main() {
                   'max_discount_amount': 50000,
                   'min_therapy_count': 1,
                   'points_cost': 1,
-                  'valid_until': '2027-06-30',
+                  'valid_until': '2026-12-26',
                   'status': 'active',
                   'source': 'membership',
                   'used_count': 2,
@@ -288,6 +288,14 @@ void main() {
 
       expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
       expect(find.text('25 Januari 2027'), findsOneWidget);
+      final activeUntilRect = tester.getRect(find.text('Aktif Hingga'));
+      final validDateRect = tester.getRect(find.text('25 Januari 2027'));
+      final renewedMonthlyRect = tester.getRect(
+        find.text('Diperbarui tiap bulan'),
+      );
+      expect(activeUntilRect.left, closeTo(37, 2));
+      expect(validDateRect.right, closeTo(383, 2));
+      expect(renewedMonthlyRect.right, closeTo(400, 2));
       expect(find.text('Kamu Sudah Menghemat Bulan Ini Sebesar'), findsOneWidget);
       expect(find.text('Rp200.000'), findsOneWidget);
       expect(find.text('50%'), findsOneWidget);

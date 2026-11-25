@@ -1,12 +1,15 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { decryptPayload, encryptPayload } from "../_shared/rest_crypto.ts";
 
 // In-app AI chatbot gateway: Flutter -> ai-chat -> n8n webhook.
 // The n8n URL and secret live only in Edge Function secrets, never in the app.
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-encrypted, x-encryption",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "X-Encrypted, X-Encryption",
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -254,13 +257,22 @@ async function findReply(admin: SupabaseClient, userMessageId: number): Promise<
   return data as StoredMessage | null;
 }
 
-function replyResponse(conversationId: string, row: StoredMessage): Response {
+async function replyResponse(conversationId: string, row: StoredMessage): Promise<Response> {
   const meta = row.metadata ?? {};
-  return json(200, {
+  const envelope = await encryptPayload({
     conversation_id: conversationId,
     message: { id: row.id, role: row.role, content: row.content, created_at: row.created_at },
     handover: meta.handover === true,
     action: meta.action ?? { type: "none" },
+  });
+  return new Response(JSON.stringify(envelope), {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+      "X-Encrypted": "1",
+      "X-Encryption": "AES-256-CBC",
+    },
   });
 }
 
@@ -296,8 +308,24 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    // 2. Input.
-    const body = await req.json().catch(() => null);
+    // 2. Verify and decrypt payload before parsing input.
+    if (req.headers.get("X-Encrypted") !== "1") {
+      return fail(400, "invalid_input", { fields: ["encryption"] });
+    }
+    const envelope = await req.json().catch(() => null);
+    let body: unknown = null;
+    try {
+      if (!envelope || typeof envelope !== "object") {
+        return fail(400, "invalid_input", { fields: ["encryption"] });
+      }
+      body = await decryptPayload(envelope as { data?: string; iv?: string; sig?: string });
+    } catch (decryptErr) {
+      console.error(
+        "ai-chat: payload decrypt failed:",
+        decryptErr instanceof Error ? decryptErr.message : String(decryptErr),
+      );
+      return fail(400, "invalid_input", { fields: ["encryption"] });
+    }
     const input = parseInput(body);
     if ("errors" in input) return fail(400, "invalid_input", { fields: input.errors });
 
@@ -326,7 +354,7 @@ Deno.serve(async (req) => {
 
     if (existing) {
       const stored = await findReply(admin, existing.id);
-      if (stored) return replyResponse(existing.conversation_id, stored);
+      if (stored) return await replyResponse(existing.conversation_id, stored);
       if (Date.now() - Date.parse(existing.created_at) < PENDING_RETRY_AFTER_MS) {
         return fail(409, "in_progress");
       }
@@ -414,7 +442,7 @@ Deno.serve(async (req) => {
     if (assistantError) {
       if (assistantError.code === "23505") {
         const stored = await findReply(admin, userMessageId);
-        if (stored) return replyResponse(conversationId, stored);
+        if (stored) return await replyResponse(conversationId, stored);
       }
       throw assistantError;
     }
@@ -427,7 +455,7 @@ Deno.serve(async (req) => {
     if (touchError) console.error("ai-chat: conversation update failed:", touchError.message);
 
     // 11. Respond.
-    return replyResponse(conversationId, assistant as StoredMessage);
+    return await replyResponse(conversationId, assistant as StoredMessage);
   } catch (err) {
     console.error("ai-chat: unexpected error:", err instanceof Error ? err.message : String(err));
     return fail(500, "internal_error");

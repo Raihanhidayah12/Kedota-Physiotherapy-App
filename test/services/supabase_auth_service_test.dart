@@ -47,4 +47,124 @@ void main() {
       expect(hash1, '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92');
     });
   });
+
+  group('SupabaseAuthService - Least-Privilege RPCs', () {
+    test('checkAccountStatus maps dormant masked email without raw PII', () async {
+      final calls = <(String, Map<String, dynamic>?)>[];
+      final svc = SupabaseAuthService(
+        rpcOverride: (fnName, {params}) async {
+          calls.add((fnName, params));
+          return {
+            'is_registered': true,
+            'is_own': false,
+            'is_dormant': true,
+            'has_pin_hash': true,
+            'masked_email': 'h***n@gmail.com',
+            'status': 'active',
+          };
+        },
+      );
+
+      final res = await svc.checkAccountStatus('081234567890');
+      expect(calls.single.$1, 'check_phone_account_status');
+      expect(res.isRegistered, isTrue);
+      expect(res.isDormant, isTrue);
+      expect(res.hasPinHash, isTrue);
+      expect(res.email, 'h***n@gmail.com');
+    });
+
+    test('checkPhoneExists ignores own registered phone', () async {
+      final ownSvc = SupabaseAuthService(
+        rpcOverride: (_, {params}) async => {
+          'is_registered': true,
+          'is_own': true,
+        },
+      );
+      final otherSvc = SupabaseAuthService(
+        rpcOverride: (_, {params}) async => {
+          'is_registered': true,
+          'is_own': false,
+        },
+      );
+      expect(await ownSvc.checkPhoneExists('081234567890'), isFalse);
+      expect(await otherSvc.checkPhoneExists('081234567890'), isTrue);
+    });
+
+    test('verifyBirthDate & isPinSameAsOld verify server-side via RPC', () async {
+      final calls = <(String, Map<String, dynamic>?)>[];
+      final svc = SupabaseAuthService(
+        rpcOverride: (fnName, {params}) async {
+          calls.add((fnName, params));
+          return true;
+        },
+      );
+
+      expect(
+        await svc.verifyBirthDate(
+          phone: '081234567890',
+          birthDate: DateTime(2000, 5, 19),
+        ),
+        isTrue,
+      );
+      expect(calls[0].$1, 'verify_profile_birth_date');
+      expect(calls[0].$2?['p_birth_date'], '2000-05-19');
+
+      expect(
+        await svc.isPinSameAsOld(phone: '081234567890', pin: '123456'),
+        isTrue,
+      );
+      expect(calls[1].$1, 'is_pin_same_as_stored');
+      expect(
+        calls[1].$2?['p_pin_hash'],
+        '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92',
+      );
+      expect(calls[1].$2?.containsKey('pin'), isFalse);
+    });
+
+    test('getBookedAppointmentTimes & isAppointmentTimeAvailable call slot RPCs', () async {
+      final svc = SupabaseAuthService(
+        rpcOverride: (fnName, {params}) async {
+          if (fnName == 'get_booked_appointment_times') {
+            return ['09:00:00', '13:00'];
+          }
+          if (fnName == 'is_appointment_time_available') {
+            return params?['p_time'] != '09:00';
+          }
+          return null;
+        },
+      );
+
+      final times = await svc.getBookedAppointmentTimes(
+        dateIso: '2026-12-01',
+        serviceType: 'Klinik',
+        clinicName: 'Klinik Kedota Malang',
+      );
+      expect(times, {'09:00', '13:00'});
+      expect(
+        await svc.isAppointmentTimeAvailable(
+          dateIso: '2026-12-01',
+          time: '09:00',
+          serviceType: 'Klinik',
+          clinicName: 'Klinik Kedota Malang',
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isAppointmentTimeAvailable(
+          dateIso: '2026-12-01',
+          time: '10:00',
+          serviceType: 'Klinik',
+          clinicName: 'Klinik Kedota Malang',
+        ),
+        isTrue,
+      );
+    });
+
+    test('lookupOwnGoogleLinkedProfile returns null when not found', () async {
+      final svc = SupabaseAuthService(
+        rpcOverride: (fnName, {params}) async => {'found': false},
+      );
+      expect(await svc.lookupOwnGoogleLinkedProfile(), isNull);
+    });
+  });
 }

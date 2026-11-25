@@ -109,7 +109,10 @@ void main() {
 
       // 4th step combined screen matches Figma
       expect(find.text('Pilih Sesi & Pembayaran'), findsOneWidget);
-      expect(find.text('Jenis Pembayaran'), findsNWidgets(2));
+      expect(
+        find.textContaining('Jenis Pembayaran', findRichText: true),
+        findsNWidgets(2),
+      );
       expect(find.text('Lunas'), findsOneWidget);
       expect(find.text('DP'), findsOneWidget);
       expect(find.text('Masukkan Referral / Pilih Voucher'), findsOneWidget);

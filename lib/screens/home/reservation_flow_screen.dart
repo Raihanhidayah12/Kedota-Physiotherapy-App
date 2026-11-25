@@ -617,12 +617,11 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     for (var attempt = 0; attempt < 20; attempt++) {
       final candidate = _generateMedicalCode();
       try {
-        final existing = await _service.client
-            .from('profiles')
-            .select('id')
-            .eq('medical_code', candidate)
-            .maybeSingle();
-        if (existing == null) return candidate;
+        final available = await _service.client.rpc(
+          'is_medical_code_available',
+          params: {'p_code': candidate},
+        );
+        if (available == true) return candidate;
       } catch (error) {
         debugPrint('Medical code uniqueness check failed: $error');
         rethrow;
@@ -1067,19 +1066,13 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       final serviceType = _serviceType == _clinicService
           ? 'Klinik'
           : 'Home Care';
-      final query = _service.client
-          .from('appointments')
-          .select('id')
-          .eq('appointment_date', date.toIso8601String().substring(0, 10))
-          .eq('appointment_time', _formatTime(time))
-          .eq('service_type', serviceType)
-          .eq('clinic_name', _clinic)
-          .neq('appointment_status', 'cancelled');
-      if (excludeAppointmentId != null) {
-        query.neq('id', excludeAppointmentId);
-      }
-      final rows = await query;
-      return (rows as List).isEmpty;
+      return await _service.isAppointmentTimeAvailable(
+        dateIso: date.toIso8601String().substring(0, 10),
+        time: _formatTime(time),
+        serviceType: serviceType,
+        clinicName: _clinic,
+        excludeAppointmentId: excludeAppointmentId,
+      );
     } catch (error) {
       debugPrint('Appointment slot validation failed: $error');
       return false;
@@ -1284,19 +1277,11 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       final serviceType = _serviceType == _clinicService
           ? 'Klinik'
           : 'Home Care';
-      final rows = await _service.client
-          .from('appointments')
-          .select('appointment_time')
-          .eq('appointment_date', date.toIso8601String().substring(0, 10))
-          .eq('service_type', serviceType)
-          .eq('clinic_name', _clinic)
-          .eq('appointment_status', 'upcoming');
-      final booked = <String>{};
-      for (final row in rows as List) {
-        final data = row as Map<String, dynamic>;
-        final rawTime = data['appointment_time']?.toString() ?? '';
-        if (rawTime.length >= 5) booked.add(rawTime.substring(0, 5));
-      }
+      final booked = await _service.getBookedAppointmentTimes(
+        dateIso: date.toIso8601String().substring(0, 10),
+        serviceType: serviceType,
+        clinicName: _clinic,
+      );
       if (mounted) setState(() => _bookedAppointmentTimes = booked);
     } catch (error) {
       debugPrint('Appointment time availability load failed: $error');
@@ -3232,85 +3217,44 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     bool bold = false,
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      children: [
-        if (valuePrice != null) ...[
-          Expanded(
-            child: Row(
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: _muted,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: _muted,
-                      fontWeight: FontWeight.w500,
+    child: LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          if (valuePrice != null) ...[
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '$label ',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: _muted,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
+                    TextSpan(
+                      text: value,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: _muted,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            valuePrice,
-            style: const TextStyle(
-              fontSize: 12,
-              color: _ink,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ] else ...[
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 12, color: _muted, fontWeight: FontWeight.w500),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 12,
-              color: _ink,
-              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ],
-      ],
-    ),
-  );
-
-  Widget _compactPaymentPlanLine(String label, String plan, String price) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                color: _muted,
-                fontWeight: FontWeight.w500,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: 6),
-            Expanded(
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.45),
               child: Text(
-                ': $plan',
+                valuePrice,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
                 style: const TextStyle(
                   fontSize: 12,
                   color: _ink,
@@ -3318,16 +3262,89 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
                 ),
               ),
             ),
+          ] else ...[
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: _muted,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
             const SizedBox(width: 8),
-            Text(
-              price,
-              style: const TextStyle(
-                fontSize: 12,
-                color: _ink,
-                fontWeight: FontWeight.w500,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.45),
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _ink,
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
             ),
           ],
+        ],
+      ),
+    ),
+  );
+
+  Widget _compactPaymentPlanLine(String label, String plan, String price) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '$label: ',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: _muted,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      TextSpan(
+                        text: plan,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: _ink,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * 0.45,
+                ),
+                child: Text(
+                  price,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: _ink,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       );
 

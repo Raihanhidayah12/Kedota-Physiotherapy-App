@@ -77,17 +77,16 @@ class _NoInternetScreenState extends State<NoInternetScreen> {
                   ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: screenHeight),
-                    child: IntrinsicHeight(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: hPadding,
-                          vertical: isSmall ? 14 : 20,
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 440),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: hPadding,
+                        vertical: isSmall ? 14 : 20,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 440),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 // ── STATUS BADGE DI ATAS ─────────────────────────────
                                 Align(
@@ -134,13 +133,17 @@ class _NoInternetScreenState extends State<NoInternetScreen> {
                                               duration: 800.ms,
                                             ),
                                         const SizedBox(width: 8),
-                                        Text(
-                                          t(context, 'noInternetStatusBadge'),
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: Color(0xFFEA580C),
-                                            letterSpacing: 0.2,
+                                        Flexible(
+                                          child: Text(
+                                            t(context, 'noInternetStatusBadge'),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFFEA580C),
+                                              letterSpacing: 0.2,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -307,12 +310,17 @@ class _NoInternetScreenState extends State<NoInternetScreen> {
                                             color: Colors.grey.shade400,
                                           ),
                                           const SizedBox(width: 4),
-                                          Text(
-                                            t(context, 'pullToRefreshHint'),
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: Colors.grey.shade500,
-                                              fontWeight: FontWeight.w500,
+                                          Flexible(
+                                            child: Text(
+                                              t(context, 'pullToRefreshHint'),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: Colors.grey.shade500,
+                                                fontWeight: FontWeight.w500,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -326,9 +334,11 @@ class _NoInternetScreenState extends State<NoInternetScreen> {
                                 // ── TOMBOL AKSI REFRESH DI BAWAH ──────────────────────
                                 Padding(
                                   padding: EdgeInsets.only(top: isSmall ? 8 : 14),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    height: isSmall ? 48 : 52,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      minWidth: double.infinity,
+                                      minHeight: isSmall ? 48 : 52,
+                                    ),
                                     child: DecoratedBox(
                                       decoration: BoxDecoration(
                                         gradient: const LinearGradient(
@@ -358,54 +368,62 @@ class _NoInternetScreenState extends State<NoInternetScreen> {
                                           borderRadius: BorderRadius.circular(16),
                                           splashColor: Colors.white24,
                                           highlightColor: Colors.white10,
-                                          child: Center(
-                                            child: AnimatedSwitcher(
-                                              duration: const Duration(milliseconds: 200),
-                                              child: _isChecking
-                                                  ? Row(
-                                                      key: const ValueKey('loading'),
-                                                      mainAxisSize: MainAxisSize.min,
-                                                      children: [
-                                                        const SizedBox(
-                                                          width: 18,
-                                                          height: 18,
-                                                          child: CircularProgressIndicator(
-                                                            strokeWidth: 2.2,
-                                                            color: Colors.white,
-                                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 12,
+                                            ),
+                                            child: Center(
+                                              child: AnimatedSwitcher(
+                                                duration: const Duration(milliseconds: 200),
+                                                child: FittedBox(
+                                                  key: ValueKey(_isChecking ? 'loading' : 'idle'),
+                                                  fit: BoxFit.scaleDown,
+                                                  child: _isChecking
+                                                      ? Row(
+                                                          mainAxisSize: MainAxisSize.min,
+                                                          children: [
+                                                            const SizedBox(
+                                                              width: 18,
+                                                              height: 18,
+                                                              child: CircularProgressIndicator(
+                                                                strokeWidth: 2.2,
+                                                                color: Colors.white,
+                                                              ),
+                                                            ),
+                                                            const SizedBox(width: 10),
+                                                            Text(
+                                                              t(context, 'checkingConnection'),
+                                                              style: const TextStyle(
+                                                                color: Colors.white,
+                                                                fontSize: 14,
+                                                                fontWeight: FontWeight.w600,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        )
+                                                      : Row(
+                                                          mainAxisSize: MainAxisSize.min,
+                                                          children: [
+                                                            const Icon(
+                                                              Icons.refresh_rounded,
+                                                              color: Colors.white,
+                                                              size: 20,
+                                                            ),
+                                                            const SizedBox(width: 8),
+                                                            Text(
+                                                              t(context, 'retryConnection'),
+                                                              style: const TextStyle(
+                                                                color: Colors.white,
+                                                                fontSize: 15,
+                                                                fontWeight: FontWeight.w700,
+                                                                letterSpacing: 0.2,
+                                                              ),
+                                                            ),
+                                                          ],
                                                         ),
-                                                        const SizedBox(width: 10),
-                                                        Text(
-                                                          t(context, 'checkingConnection'),
-                                                          style: const TextStyle(
-                                                            color: Colors.white,
-                                                            fontSize: 14,
-                                                            fontWeight: FontWeight.w600,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    )
-                                                  : Row(
-                                                      key: const ValueKey('idle'),
-                                                      mainAxisSize: MainAxisSize.min,
-                                                      children: [
-                                                        const Icon(
-                                                          Icons.refresh_rounded,
-                                                          color: Colors.white,
-                                                          size: 20,
-                                                        ),
-                                                        const SizedBox(width: 8),
-                                                        Text(
-                                                          t(context, 'retryConnection'),
-                                                          style: const TextStyle(
-                                                            color: Colors.white,
-                                                            fontSize: 15,
-                                                            fontWeight: FontWeight.w700,
-                                                            letterSpacing: 0.2,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -420,7 +438,6 @@ class _NoInternetScreenState extends State<NoInternetScreen> {
                       ),
                     ),
                   ),
-                ),
               );
             },
           ),

@@ -66,6 +66,12 @@ enable_confirmations = false
 [edge_runtime]
 enabled = true
 
+[functions.update-pin]
+verify_jwt = false
+
+[functions.ai-chat]
+verify_jwt = false
+
 [analytics]
 enabled = false
 port = 54327

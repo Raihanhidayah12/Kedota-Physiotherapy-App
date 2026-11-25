@@ -80,33 +80,17 @@ class _SignInScreenState extends State<SignInScreen> {
 
       await service.syncProfilePhotoFromAuth();
 
-      final googleEmail = currentUser.email ?? '';
-
-      // Check and verify email if needed
-      final emailVerified = await _checkAndVerifyEmailIfNeeded(googleEmail);
-      if (!emailVerified) {
-        _isHandlingGoogleAuth = false;
-        await service.signOut();
-        return;
-      }
-
-      Map<String, dynamic>? existingProfile;
-      if (googleEmail.isNotEmpty) {
-        existingProfile = await service.client
-            .from('profiles')
-            .select(
-              'id, email, signup_method, phone, pin_hash, full_name, birth_date',
-            )
-            .eq('email', googleEmail)
-            .maybeSingle();
-      }
+      // Lookup own or email-linked profile + verify email server-side via RPC.
+      var existingProfile = await service.lookupOwnGoogleLinkedProfile();
       existingProfile ??= await service.checkUserProfileExists();
 
       if (!mounted) return;
 
       final signupMethod = (existingProfile?['signup_method'] ?? '').toString();
       final phone = (existingProfile?['phone'] ?? '').toString().trim();
-      final pinHash = (existingProfile?['pin_hash'] ?? '').toString().trim();
+      final hasPin =
+          existingProfile?['has_pin_hash'] == true ||
+          (existingProfile?['pin_hash'] ?? '').toString().trim().isNotEmpty;
 
       if (signupMethod == 'phone' && phone.isNotEmpty) {
         await service.signOut();
@@ -129,7 +113,7 @@ class _SignInScreenState extends State<SignInScreen> {
         return;
       }
 
-      if (phone.isNotEmpty && pinHash.isNotEmpty) {
+      if (phone.isNotEmpty && hasPin) {
         if (!mounted) return;
         await Navigator.of(context).push(
           MaterialPageRoute(
@@ -223,39 +207,6 @@ class _SignInScreenState extends State<SignInScreen> {
         singleButtonText: t(context, 'closeBtn'),
         onSinglePressed: () => Navigator.of(context).pop(),
       );
-    }
-  }
-
-  /// Auto-verify email untuk Google Sign-In:
-  /// Email dari Google sudah terjamin valid dan terverifikasi oleh Google.
-  /// Jika email ini sebelumnya sudah ada di DB (misal dari signup nomor HP) tapi belum verified,
-  /// langsung auto-verify di database (update email_verified = true) tanpa perlu minta OTP/dialog.
-  Future<bool> _checkAndVerifyEmailIfNeeded(String email) async {
-    if (email.isEmpty) return true;
-
-    try {
-      final service = SupabaseAuthService();
-
-      // Cek apakah email sudah ada di DB
-      final existingProfile = await service.client
-          .from('profiles')
-          .select('id, email_verified')
-          .eq('email', email)
-          .maybeSingle();
-
-      // Jika profil ditemukan dan belum verified, langsung update jadi true
-      if (existingProfile != null && existingProfile['email_verified'] != true) {
-        await service.client
-            .from('profiles')
-            .update({'email_verified': true})
-            .eq('id', existingProfile['id']);
-        debugPrint('Email $email auto-verified via Google Sign-In');
-      }
-
-      return true;
-    } catch (e) {
-      // Silent fallback - tetap izinkan login
-      return true;
     }
   }
 

@@ -591,16 +591,10 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
         }
       }
 
-      // Check uniqueness
+      // Check uniqueness via secure RPC (never reads other users' profile rows).
       if (_isPhone) {
-        final existing = await svc.client
-            .from('profiles')
-            .select('id')
-            .eq('phone', _newValue)
-            .neq('id', user.id)
-            .maybeSingle();
-
-        if (existing != null) {
+        final phoneTaken = await svc.checkPhoneExists(_newValue);
+        if (phoneTaken) {
           if (!mounted) return;
           setState(() {
             _isLoading = false;
@@ -610,14 +604,8 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
           return;
         }
       } else {
-        final existing = await svc.client
-            .from('profiles')
-            .select('id')
-            .eq('email', _newValue)
-            .neq('id', user.id)
-            .maybeSingle();
-
-        if (existing != null) {
+        final emailTaken = await svc.checkEmailExists(_newValue);
+        if (emailTaken) {
           if (!mounted) return;
           setState(() {
             _isLoading = false;

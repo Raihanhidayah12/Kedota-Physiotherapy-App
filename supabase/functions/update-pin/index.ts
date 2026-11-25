@@ -9,6 +9,13 @@ const corsHeaders = {
   "Access-Control-Expose-Headers": "X-Encrypted, X-Encryption",
 };
 
+function normalizeIdPhoneBase(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("62")) return digits.slice(2);
+  if (digits.startsWith("0")) return digits.slice(1);
+  return digits;
+}
+
 Deno.serve(async (req) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
@@ -35,21 +42,37 @@ Deno.serve(async (req) => {
     }
 
     // 2. Verify and decrypt the signed payload before parsing user data.
-    const envelope = await req.json() as {
-      data?: string;
-      iv?: string;
-      sig?: string;
-    };
-    const body = await decryptPayload(envelope);
-    const { profile_id, new_pin_hash, new_pin } = body as {
+    let body: unknown;
+    try {
+      const envelope = await req.json() as {
+        data?: string;
+        iv?: string;
+        sig?: string;
+      };
+      body = await decryptPayload(envelope);
+    } catch (decryptErr) {
+      console.error("Payload decrypt failed:", decryptErr);
+      return new Response(
+        JSON.stringify({ error: "Invalid or tampered encrypted payload" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+    const { profile_id, phone, new_pin_hash, new_pin, allow_same_pin } = body as {
       profile_id?: string;
+      phone?: string;
       new_pin_hash?: string;
       new_pin?: string;
+      allow_same_pin?: boolean;
     };
 
-    if (!profile_id || !new_pin_hash || !new_pin) {
+    const rawProfileId = (profile_id ?? "").trim();
+    const rawPhone = (phone ?? "").trim();
+
+    if ((!rawProfileId && !rawPhone) || !new_pin_hash || !new_pin) {
       return new Response(
-        JSON.stringify({ error: "Missing required fields: profile_id, new_pin_hash, new_pin" }),
+        JSON.stringify({
+          error: "Missing required fields: (profile_id or phone), new_pin_hash, new_pin",
+        }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -61,33 +84,82 @@ Deno.serve(async (req) => {
       { auth: { autoRefreshToken: false, persistSession: false } },
     );
 
-    // 4. If a valid session exists, prevent updates to another user's profile.
-    //    Requests without a valid session currently continue for the OTP reset
-    //    flow; production use requires server-side OTP proof before this step.
     const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(userJwt);
     const hasActiveSession = !userError && !!userData?.user;
 
-    if (hasActiveSession && userData.user.id !== profile_id) {
+    // 4. Resolve target profile by profile_id or normalized phone server-side.
+    let resolvedProfile: { id: string; pin_hash: string | null } | null = null;
+    if (rawProfileId) {
+      const { data: byId } = await supabaseAdmin
+        .from("profiles")
+        .select("id, pin_hash")
+        .eq("id", rawProfileId)
+        .maybeSingle();
+      if (byId) {
+        resolvedProfile = {
+          id: String(byId.id),
+          pin_hash: byId.pin_hash as string | null,
+        };
+      }
+    } else if (rawPhone) {
+      const base = normalizeIdPhoneBase(rawPhone);
+      if (base) {
+        const variants = Array.from(
+          new Set([`62${base}`, `+62${base}`, `0${base}`, base, rawPhone]),
+        );
+        const { data: byVariants } = await supabaseAdmin
+          .from("profiles")
+          .select("id, pin_hash")
+          .in("phone", variants)
+          .limit(1);
+        if (byVariants && byVariants.length > 0) {
+          resolvedProfile = {
+            id: String(byVariants[0].id),
+            pin_hash: byVariants[0].pin_hash as string | null,
+          };
+        } else {
+          const { data: allRows } = await supabaseAdmin
+            .from("profiles")
+            .select("id, phone, pin_hash");
+          const match = (allRows ?? []).find(
+            (row) => normalizeIdPhoneBase(String(row.phone ?? "")) === base,
+          );
+          if (match) {
+            resolvedProfile = {
+              id: String(match.id),
+              pin_hash: match.pin_hash as string | null,
+            };
+          }
+        }
+      }
+    }
+
+    if (!resolvedProfile) {
+      return new Response(
+        JSON.stringify({ error: "Profile not found" }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    const resolvedProfileId = resolvedProfile.id;
+
+    // If a valid session exists, prevent updates to another user's profile.
+    // Requests without a valid session currently continue for the OTP reset
+    // flow; production use requires server-side OTP proof before this step.
+    if (hasActiveSession && userData.user.id !== resolvedProfileId) {
       return new Response(
         JSON.stringify({ error: "Forbidden: cannot update another user's PIN" }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
 
-    // 5. Ambil pin_hash lama dulu untuk rollback jika gagal
-    const { data: existingProfile, error: fetchError } = await supabaseAdmin
-      .from("profiles")
-      .select("pin_hash")
-      .eq("id", profile_id)
-      .single();
-
-    if (fetchError || !existingProfile) {
+    const oldPinHash = resolvedProfile.pin_hash ?? "";
+    if (allow_same_pin === false && oldPinHash !== "" && oldPinHash === new_pin_hash) {
       return new Response(
-        JSON.stringify({ error: "Profile not found" }),
-        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        JSON.stringify({ error: "sameAsOldPin" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
-    const oldPinHash = existingProfile.pin_hash as string;
 
     // 6. Update pin_hash di tabel profiles
     const { data: updatedProfile, error: profileUpdateError } = await supabaseAdmin
@@ -96,7 +168,7 @@ Deno.serve(async (req) => {
         pin_hash: new_pin_hash,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", profile_id)
+      .eq("id", resolvedProfileId)
       .select()
       .single();
 
@@ -113,7 +185,7 @@ Deno.serve(async (req) => {
 
     // 7. Sync password Supabase Auth agar signInWithPassword tetap bisa pakai PIN baru
     const { error: authUpdateError } = await supabaseAdmin.auth.admin.updateUserById(
-      profile_id,
+      resolvedProfileId,
       { password: new_pin },
     );
 
@@ -124,7 +196,7 @@ Deno.serve(async (req) => {
       await supabaseAdmin
         .from("profiles")
         .update({ pin_hash: oldPinHash, updated_at: new Date().toISOString() })
-        .eq("id", profile_id);
+        .eq("id", resolvedProfileId);
 
       return new Response(
         JSON.stringify({
@@ -137,7 +209,7 @@ Deno.serve(async (req) => {
 
     const responseEnvelope = await encryptPayload({
       success: true,
-      profile: updatedProfile,
+      ...(hasActiveSession ? { profile: updatedProfile } : {}),
     });
     return new Response(JSON.stringify(responseEnvelope), {
       status: 200,

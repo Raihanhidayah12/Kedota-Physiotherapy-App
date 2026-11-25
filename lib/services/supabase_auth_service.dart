@@ -26,15 +26,26 @@ String get _supabasePublishableKey =>
     );
 
 class SupabaseAuthService {
-  SupabaseAuthService({Dio? updatePinDio})
-    : _updatePinDio = updatePinDio == null
-          ? null
-          : createRestCryptoDio(dio: updatePinDio);
+  SupabaseAuthService({
+    Dio? updatePinDio,
+    @visibleForTesting this._rpcOverride,
+  }) : _updatePinDio = updatePinDio == null
+           ? null
+           : createRestCryptoDio(dio: updatePinDio);
 
   SupabaseClient? _client;
   Dio? _updatePinDio;
+  final Future<dynamic> Function(String fnName, {Map<String, dynamic>? params})?
+  _rpcOverride;
 
   Dio get _encryptedUpdatePinDio => _updatePinDio ??= createRestCryptoDio();
+
+  Future<dynamic> _callRpc(String fnName, {Map<String, dynamic>? params}) {
+    if (_rpcOverride != null) {
+      return _rpcOverride(fnName, params: params);
+    }
+    return client.rpc(fnName, params: params);
+  }
 
   SupabaseClient get client {
     if (_client != null) {
@@ -365,36 +376,36 @@ class SupabaseAuthService {
         'signInWithPhone: raw phone=$phone normalizedPhone=$normalizedPhone',
       );
 
-      // Look up the profile by phone number (get auth_email if exists)
-      final profile = await _findProfileByPhone(phone);
-      debugPrint('signInWithPhone: profile found=${profile != null}');
+      // Verify PIN server-side without reading profile PII pre-login.
+      final rawResolve = await _callRpc(
+        'resolve_login_auth_email',
+        params: {
+          'p_phone': phone,
+          'p_pin_hash': hashPin(pin),
+          'p_legacy_pin_hash': hashPinLegacy(pin),
+        },
+      );
+      final resolved = rawResolve is Map
+          ? Map<String, dynamic>.from(rawResolve)
+          : const <String, dynamic>{};
 
-      if (profile == null) {
+      if (resolved['found'] != true) {
         throw Exception('phoneNotRegisteredOrIncomplete');
       }
-
-      // Verify PIN against stored hash
-      final storedHash = profile['pin_hash'] as String?;
-      final inputHash = hashPin(pin);
-
-      if (storedHash == null || storedHash != inputHash) {
+      if (resolved['has_pin'] != true || resolved['matched'] != true) {
         throw Exception('Invalid PIN');
       }
 
-      // Get auth email candidates. Auth identity may be stored in auth_email,
-      // or the fallback can be the profile email or the generated phone identity.
+      final rawEmails = (resolved['auth_emails'] as List?) ?? const [];
       final authEmailCandidates = <String>{
-        if (profile['auth_email'] is String &&
-            (profile['auth_email'] as String).isNotEmpty)
-          profile['auth_email'] as String,
-        if (profile['email'] is String &&
-            (profile['email'] as String).isNotEmpty)
-          profile['email'] as String,
+        for (final item in rawEmails)
+          if (item != null && item.toString().trim().isNotEmpty)
+            item.toString().trim(),
         buildEmailFromPhone(phone),
       }.toList();
 
       debugPrint(
-        'signInWithPhone: normalizedPhone=$normalizedPhone authEmailCandidates=$authEmailCandidates',
+        'signInWithPhone: normalizedPhone=$normalizedPhone authEmailCandidates=${authEmailCandidates.length}',
       );
 
       User? user;
@@ -403,13 +414,9 @@ class SupabaseAuthService {
 
       for (final candidate in authEmailCandidates) {
         try {
-          debugPrint('signInWithPhone: trying authEmail=$candidate');
           final response = await client.auth.signInWithPassword(
             email: candidate,
             password: pin,
-          );
-          debugPrint(
-            'signInWithPhone: auth response user=${response.user?.id}',
           );
           if (response.user != null) {
             user = response.user;
@@ -417,9 +424,6 @@ class SupabaseAuthService {
             break;
           }
         } catch (error) {
-          debugPrint(
-            'signInWithPhone: auth sign-in failed for $candidate: $error',
-          );
           lastSignInError = error;
         }
       }
@@ -427,7 +431,6 @@ class SupabaseAuthService {
       if (user == null) {
         throw Exception(lastSignInError?.toString() ?? 'Invalid phone or PIN.');
       }
-      debugPrint('signInWithPhone: signed in with email=$usedEmail');
 
       // Update last login timestamp
       await _persistProfile(
@@ -875,12 +878,11 @@ class SupabaseAuthService {
     for (var attempt = 0; attempt < 20; attempt++) {
       final candidate = _generateMedicalCode();
       try {
-        final existing = await client
-            .from('profiles')
-            .select('id')
-            .eq('medical_code', candidate)
-            .maybeSingle();
-        if (existing == null) return candidate;
+        final available = await _callRpc(
+          'is_medical_code_available',
+          params: {'p_code': candidate},
+        );
+        if (available == true) return candidate;
       } catch (_) {
         return candidate;
       }
@@ -949,23 +951,92 @@ class SupabaseAuthService {
     return RegExp(r'^[\w\-\.]+@([\w\-]+\.)+[\w\-]{2,4}$').hasMatch(email);
   }
 
-  /// Check if email already exists in profiles table
+  /// Check if email already exists in profiles table (via secure RPC).
   Future<bool> checkEmailExists(String email) async {
     if (email.trim().isEmpty) return false;
 
     try {
-      final result = await client
-          .from('profiles')
-          .select('email')
-          .eq('email', email.trim())
-          .maybeSingle();
-
-      return result != null; // If result exists, email is taken
+      final res = await _callRpc(
+        'is_email_registered',
+        params: {'p_email': email.trim()},
+      );
+      return res == true;
     } catch (e) {
       debugPrint('Error checking email: $e');
-      _logSupabaseError(e, method: 'GET', path: '/rest/v1/profiles');
+      _logSupabaseError(e, method: 'POST', path: '/rest/v1/rpc/is_email_registered');
       return false; // On error, allow user to proceed (will catch on signup)
     }
+  }
+
+  /// Checks whether the signed-in Google user already has an own profile or a
+  /// phone-registered profile matching their verified Google email, and syncs
+  /// `email_verified = true` server-side.
+  Future<Map<String, dynamic>?> lookupOwnGoogleLinkedProfile() async {
+    try {
+      final res = await _callRpc('lookup_own_google_linked_profile');
+      if (res is Map) {
+        final map = Map<String, dynamic>.from(res);
+        if (map['found'] == true) {
+          return map;
+        }
+      }
+      return null;
+    } catch (e) {
+      debugPrint('Error looking up Google linked profile: $e');
+      _logSupabaseError(
+        e,
+        method: 'POST',
+        path: '/rest/v1/rpc/lookup_own_google_linked_profile',
+      );
+      return null;
+    }
+  }
+
+  /// Fetches booked HH:MM time slots for a date & clinic/service via secure RPC.
+  Future<Set<String>> getBookedAppointmentTimes({
+    required String dateIso,
+    required String serviceType,
+    required String clinicName,
+    String? excludeAppointmentId,
+  }) async {
+    final res = await _callRpc(
+      'get_booked_appointment_times',
+      params: {
+        'p_date': dateIso,
+        'p_service_type': serviceType,
+        'p_clinic_name': clinicName,
+        'p_exclude_appointment_id': excludeAppointmentId,
+      },
+    );
+    if (res is List) {
+      return res
+          .map((e) => e?.toString().trim() ?? '')
+          .where((s) => s.length >= 5)
+          .map((s) => s.substring(0, 5))
+          .toSet();
+    }
+    return {};
+  }
+
+  /// Checks whether a candidate booking slot is available via secure RPC.
+  Future<bool> isAppointmentTimeAvailable({
+    required String dateIso,
+    required String time,
+    required String serviceType,
+    required String clinicName,
+    String? excludeAppointmentId,
+  }) async {
+    final res = await _callRpc(
+      'is_appointment_time_available',
+      params: {
+        'p_date': dateIso,
+        'p_time': time,
+        'p_service_type': serviceType,
+        'p_clinic_name': clinicName,
+        'p_exclude_appointment_id': excludeAppointmentId,
+      },
+    );
+    return res == true;
   }
 
   Future<Map<String, dynamic>?> checkUserProfileExists() async {
@@ -1022,205 +1093,79 @@ class SupabaseAuthService {
     }
   }
 
-  List<String> _getPhoneFilterVariants(String phone) {
-    final digits = phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.isEmpty) return [];
-
-    String base = digits;
-    if (digits.startsWith('62')) {
-      base = digits.substring(2);
-    } else if (digits.startsWith('0')) {
-      base = digits.substring(1);
+  Future<Map<String, dynamic>> _checkPhoneAccountStatusRaw(String phone) async {
+    final res = await _callRpc(
+      'check_phone_account_status',
+      params: {'p_phone': phone},
+    );
+    if (res is Map) {
+      return Map<String, dynamic>.from(res);
     }
-
-    final list = ['62$base', '+62$base', '0$base', digits];
-    return list.toSet().toList(); // Remove duplicates
+    return const {'is_registered': false};
   }
 
-  Future<Map<String, dynamic>?> _findProfileByPhone(String phone) async {
-    final variants = _getPhoneFilterVariants(phone);
-    debugPrint('findProfileByPhone: phone=$phone variants=$variants');
-    if (variants.isEmpty) return null;
-
-    // 1. Try exact inFilter matching first
-    try {
-      final List<dynamic> res = await client
-          .from('profiles')
-          .select()
-          .inFilter('phone', variants)
-          .limit(1);
-
-      if (res.isNotEmpty) {
-        debugPrint(
-          'findProfileByPhone: found profile id=${(res.first as Map<String, dynamic>)['id']}',
-        );
-        return res.first as Map<String, dynamic>;
-      }
-    } catch (e) {
-      debugPrint('inFilter lookup failed: $e');
-      _logSupabaseError(e, method: 'GET', path: '/rest/v1/profiles');
-    }
-
-    // 2. Fallback: Client-side digit matching against all profiles table rows
-    try {
-      final inputDigits = phone.replaceAll(RegExp(r'\D'), '');
-      String inputBase = inputDigits;
-      if (inputDigits.startsWith('62')) {
-        inputBase = inputDigits.substring(2);
-      } else if (inputDigits.startsWith('0')) {
-        inputBase = inputDigits.substring(1);
-      }
-
-      if (inputBase.isEmpty) return null;
-
-      final List<dynamic> allProfiles = await client.from('profiles').select();
-
-      for (final raw in allProfiles) {
-        final profileMap = raw as Map<String, dynamic>;
-        final storedPhone = (profileMap['phone'] ?? '').toString();
-        final storedDigits = storedPhone.replaceAll(RegExp(r'\D'), '');
-
-        String storedBase = storedDigits;
-        if (storedDigits.startsWith('62')) {
-          storedBase = storedDigits.substring(2);
-        } else if (storedDigits.startsWith('0')) {
-          storedBase = storedDigits.substring(1);
-        }
-
-        if (storedBase.isNotEmpty && storedBase == inputBase) {
-          return profileMap;
-        }
-      }
-    } catch (e) {
-      debugPrint('Client-side fallback lookup failed: $e');
-      _logSupabaseError(e, method: 'GET', path: '/rest/v1/profiles');
-    }
-
-    return null;
-  }
-
-  /// Check account status including dormant check (>60 days inactive or deactivated status)
+  /// Check account status including dormant check (>60 days inactive or
+  /// deactivated status) via secure server-side RPC (zero PII leakage).
   Future<AccountCheckResult> checkAccountStatus(String phone) async {
     try {
       debugPrint('checkAccountStatus input phone: "$phone"');
-      final row = await _findProfileByPhone(phone);
-      debugPrint('checkAccountStatus found profile: $row');
-
-      if (row == null) {
+      final row = await _checkPhoneAccountStatusRaw(phone);
+      if (row['is_registered'] != true) {
         return AccountCheckResult(isRegistered: false);
-      }
-
-      final email = row['email'] as String?;
-      final status = row['status'] as String?;
-      final lastLoginStr = row['last_login_at'] ?? row['created_at'];
-
-      bool isDormant = false;
-      if (status == 'deactivated' || status == 'recycled') {
-        isDormant = true;
-      } else if (lastLoginStr != null) {
-        final lastLoginDate = DateTime.tryParse(lastLoginStr.toString());
-        if (lastLoginDate != null) {
-          final differenceInDays = DateTime.now()
-              .toUtc()
-              .difference(lastLoginDate)
-              .inDays;
-          if (differenceInDays >= 60) {
-            isDormant = true;
-          }
-        }
       }
 
       return AccountCheckResult(
         isRegistered: true,
-        isDormant: isDormant,
-        hasPinHash: (row['pin_hash'] ?? '').toString().trim().isNotEmpty,
-        email: email,
-        phone: row['phone'] as String? ?? phone,
-        status: status,
+        isDormant: row['is_dormant'] == true,
+        hasPinHash: row['has_pin_hash'] == true,
+        email: row['masked_email']?.toString(),
+        phone: phone,
+        status: row['status']?.toString(),
       );
     } catch (error, stackTrace) {
       debugPrint('Error checking account status: $error');
-      _logSupabaseError(error, method: 'GET', path: '/rest/v1/profiles');
+      _logSupabaseError(
+        error,
+        method: 'POST',
+        path: '/rest/v1/rpc/check_phone_account_status',
+      );
       debugPrint(stackTrace.toString());
       return AccountCheckResult(isRegistered: false);
     }
   }
 
-  /// Check if a phone number is already registered in the profiles table
+  /// Check if a phone number is already registered to another user.
   Future<bool> checkPhoneExists(String phone) async {
     try {
-      final profile = await _findProfileByPhone(phone);
-      if (profile == null) return false;
-
-      // Kalau nomor ditemukan tapi itu milik user yang sedang login sekarang,
-      // anggap belum exist — user ini sedang melengkapi profilnya sendiri
-      final currentUserId = client.auth.currentUser?.id;
-      if (currentUserId != null && profile['id']?.toString() == currentUserId) {
-        return false;
-      }
-
+      final row = await _checkPhoneAccountStatusRaw(phone);
+      if (row['is_registered'] != true) return false;
+      if (row['is_own'] == true) return false;
       return true;
     } catch (error) {
       debugPrint('Error checking phone existence: $error');
-      _logSupabaseError(error, method: 'GET', path: '/rest/v1/profiles');
+      _logSupabaseError(
+        error,
+        method: 'POST',
+        path: '/rest/v1/rpc/check_phone_account_status',
+      );
       return false; // Fail safe
     }
   }
 
-  /// Verify user's birth date from Supabase profiles table
+  /// Verify user's birth date server-side for Forgot PIN without exposing PII.
   Future<bool> verifyBirthDate({
     required String phone,
     required DateTime birthDate,
   }) async {
     try {
-      final variants = _getPhoneFilterVariants(phone);
-      if (variants.isEmpty) return false;
-      final rows = await client
-          .from('profiles')
-          .select('birth_date')
-          .inFilter('phone', variants)
-          .limit(1);
-      final row = rows.isEmpty ? null : rows.first;
-
-      debugPrint('verifyBirthDate phone: $phone');
-      debugPrint('verifyBirthDate row found: ${row != null}');
-      debugPrint('verifyBirthDate stored birth_date: ${row?['birth_date']}');
-      debugPrint(
-        'verifyBirthDate input: ${birthDate.year}-${birthDate.month}-${birthDate.day}',
+      final res = await _callRpc(
+        'verify_profile_birth_date',
+        params: {
+          'p_phone': phone,
+          'p_birth_date': _formatDate(birthDate),
+        },
       );
-
-      if (row == null || row['birth_date'] == null) {
-        // Tidak ada data → loloskan (jangan blokir user)
-        return true;
-      }
-
-      final String storedStr = row['birth_date'].toString().trim();
-      // Format DB bisa: "2000-01-01" atau "2000-01-01T00:00:00"
-      // Ambil hanya bagian tanggal saja
-      final datePart = storedStr.length >= 10
-          ? storedStr.substring(0, 10)
-          : storedStr;
-      final parts = datePart.split('-');
-      if (parts.length != 3) return true;
-
-      final storedYear = int.tryParse(parts[0]);
-      final storedMonth = int.tryParse(parts[1]);
-      final storedDay = int.tryParse(parts[2]);
-
-      if (storedYear == null || storedMonth == null || storedDay == null) {
-        return true;
-      }
-
-      debugPrint(
-        'verifyBirthDate parsed stored: $storedYear-$storedMonth-$storedDay',
-      );
-      debugPrint(
-        'verifyBirthDate input local: ${birthDate.year}-${birthDate.month}-${birthDate.day}',
-      );
-
-      return storedYear == birthDate.year &&
-          storedMonth == birthDate.month &&
-          storedDay == birthDate.day;
+      return res == true;
     } catch (e) {
       debugPrint('Error verifying birth date: $e');
       rethrow;
@@ -1240,88 +1185,72 @@ class SupabaseAuthService {
     return '$url/functions/v1/update-pin';
   }
 
-  /// Update PIN user via Supabase Edge Function.
-  ///
-  /// Alur:
-  /// 1. Cari profil by phone → dapat profile_id dan pin_hash lama
-  /// 2. Validasi allowSamePin
-  /// 3. Kirim ke Edge Function: { profile_id, new_pin_hash, new_pin }
-  ///    dengan Authorization: Bearer `anon_key_or_session_token`
-  /// 4. Edge Function menggunakan service-role key di sisi server untuk:
-  ///    - Update pin_hash di tabel profiles
-  ///    - Sync password di Supabase Auth via admin.updateUserById
+  /// Update PIN user via authenticated direct update or encrypted Edge Function.
   Future<bool> updateUserPin({
     required String phone,
     required String newPin,
     bool allowSamePin = false,
   }) async {
     try {
-      final profile = await _findProfileByPhone(phone);
-      if (profile == null) return false;
-
       final newPinHash = hashPin(newPin);
-      final oldPinHash = (profile['pin_hash'] ?? '').toString();
-      debugPrint(
-        'updateUserPin: oldPinHash=${oldPinHash.isNotEmpty ? oldPinHash.substring(0, 8) : 'empty'}... '
-        'newPinHash=${newPinHash.substring(0, 8)}...',
-      );
-
-      // Tolak jika PIN baru sama dengan PIN lama (kecuali dari alur lupa PIN)
-      if (!allowSamePin && newPinHash == oldPinHash) {
-        throw Exception('sameAsOldPin');
-      }
-
-      final profileId = profile['id'].toString();
       final currentUser = client.auth.currentUser;
-      debugPrint(
-        'updateUserPin: profileId=$profileId currentUser=${currentUser?.id}',
-      );
 
-      // Keep the signed-in flow on authenticated Supabase requests. The
-      // encrypted Edge Function is used by the PIN-reset flow without a session.
-      if (currentUser != null && currentUser.id == profileId) {
-        debugPrint('updateUserPin: using current session for direct update');
+      // Signed-in users update their own profile directly via owner RLS.
+      if (currentUser != null) {
+        final ownProfile = await client
+            .from('profiles')
+            .select('id, pin_hash')
+            .eq('id', currentUser.id)
+            .maybeSingle();
 
-        try {
-          await client
-              .from('profiles')
-              .update({
-                'pin_hash': newPinHash,
-                'updated_at': DateTime.now().toIso8601String(),
-              })
-              .eq('id', profileId);
-        } catch (updateErr) {
-          _logSupabaseError(
-            updateErr,
-            method: 'PATCH',
-            path: '/rest/v1/profiles',
-          );
-          rethrow;
+        if (ownProfile != null) {
+          final oldPinHash = (ownProfile['pin_hash'] ?? '').toString();
+          if (!allowSamePin && newPinHash == oldPinHash) {
+            throw Exception('sameAsOldPin');
+          }
+
+          try {
+            await client
+                .from('profiles')
+                .update({
+                  'pin_hash': newPinHash,
+                  'updated_at': DateTime.now().toIso8601String(),
+                })
+                .eq('id', currentUser.id);
+          } catch (updateErr) {
+            _logSupabaseError(
+              updateErr,
+              method: 'PATCH',
+              path: '/rest/v1/profiles',
+            );
+            rethrow;
+          }
+
+          try {
+            await client.auth.updateUser(UserAttributes(password: newPin));
+            debugPrint('updateUserPin: direct session update successful');
+          } catch (authErr) {
+            debugPrint(
+              'updateUserPin: direct auth password sync notice: $authErr',
+            );
+            _logSupabaseError(authErr, method: 'PUT', path: '/auth/v1/user');
+          }
+          return true;
         }
-
-        try {
-          await client.auth.updateUser(UserAttributes(password: newPin));
-          debugPrint('updateUserPin: direct session update successful');
-        } catch (authErr) {
-          debugPrint('updateUserPin: direct auth password sync notice: $authErr');
-          _logSupabaseError(authErr, method: 'PUT', path: '/auth/v1/user');
-        }
-        return true;
       }
 
-      debugPrint('updateUserPin: no active session, calling Edge Function');
+      debugPrint('updateUserPin: calling encrypted Edge Function');
 
-      // Token untuk autentikasi ke Edge Function:
-      // Gunakan session token jika ada, fallback ke anon key
       final token =
           client.auth.currentSession?.accessToken ?? _supabasePublishableKey;
 
       final response = await _encryptedUpdatePinDio.post(
         _updatePinFunctionUrl,
         data: {
-          'profile_id': profileId,
+          'phone': phone,
           'new_pin_hash': newPinHash,
           'new_pin': newPin,
+          'allow_same_pin': allowSamePin,
         },
         options: Options(
           headers: {
@@ -1330,10 +1259,6 @@ class SupabaseAuthService {
             'Content-Type': 'application/json',
           },
         ),
-      );
-
-      debugPrint(
-        'updateUserPin: Edge Function response status=${response.statusCode} data=${response.data}',
       );
 
       if (response.statusCode == 200) {
@@ -1347,6 +1272,12 @@ class SupabaseAuthService {
       debugPrint('updateUserPin DioException: ${e.response?.data}');
       debugPrint(st.toString());
       final detail = e.response?.data?['error'] ?? e.message ?? 'Unknown error';
+      if (detail == 'sameAsOldPin') {
+        throw Exception('sameAsOldPin');
+      }
+      if (e.response?.statusCode == 404) {
+        return false;
+      }
       throw Exception('Unable to update PIN: $detail');
     } catch (error) {
       debugPrint('Error updating user PIN: $error');
@@ -1359,11 +1290,15 @@ class SupabaseAuthService {
     required String phone,
     required String pin,
   }) async {
-    final profile = await _findProfileByPhone(phone);
-    if (profile == null) return false;
-
-    final oldPinHash = (profile['pin_hash'] ?? '').toString();
-    return oldPinHash.isNotEmpty && hashPin(pin) == oldPinHash;
+    final res = await _callRpc(
+      'is_pin_same_as_stored',
+      params: {
+        'p_phone': phone,
+        'p_pin_hash': hashPin(pin),
+        'p_legacy_pin_hash': hashPinLegacy(pin),
+      },
+    );
+    return res == true;
   }
 
   Future<int> newPinCooldownRemaining({required String phone}) async {
@@ -1408,23 +1343,14 @@ class SupabaseAuthService {
     return 'new_pin_rate_limit_${normalizedPhone}_$suffix';
   }
 
-  Future<void> _signInProfileAccount(
-    Map<String, dynamic> profile,
+  Future<void> _signInWithCandidates(
+    List<String> authEmails,
     String phone,
     String pin,
   ) async {
-    final activeUser = client.auth.currentUser;
-    if (activeUser != null && activeUser.id == profile['id']?.toString()) {
-      return;
-    }
-
     final emailCandidates = <String>{
-      if (profile['auth_email'] is String &&
-          (profile['auth_email'] as String).trim().isNotEmpty)
-        (profile['auth_email'] as String).trim(),
-      if (profile['email'] is String &&
-          (profile['email'] as String).trim().isNotEmpty)
-        (profile['email'] as String).trim(),
+      for (final item in authEmails)
+        if (item.trim().isNotEmpty) item.trim(),
       if (phone.trim().isNotEmpty) buildEmailFromPhone(phone),
     };
 
@@ -1444,84 +1370,94 @@ class SupabaseAuthService {
     throw Exception(lastError?.toString() ?? 'Unable to sign in account.');
   }
 
-  /// Verify 6-digit PIN by comparing hashPin against stored pin_hash in profiles table
+  /// Verify 6-digit PIN server-side via `resolve_login_auth_email` without
+  /// reading profile PII/pin_hash onto the client pre-login.
   Future<bool> verifyPin({required String phone, required String pin}) async {
     try {
       final inputHash = hashPin(pin);
-      debugPrint(
-        'verifyPin: phone=$phone inputHash=${inputHash.substring(0, 8)}...',
+      final legacyHash = hashPinLegacy(pin);
+      final rawResolve = await _callRpc(
+        'resolve_login_auth_email',
+        params: {
+          'p_phone': phone,
+          'p_pin_hash': inputHash,
+          'p_legacy_pin_hash': legacyHash,
+        },
       );
-      Map<String, dynamic>? profile;
+      final resolved = rawResolve is Map
+          ? Map<String, dynamic>.from(rawResolve)
+          : const <String, dynamic>{};
 
-      // First try to find the profile by the phone number in the current flow.
-      if (phone.isNotEmpty) {
-        profile = await _findProfileByPhone(phone);
-      }
-
-      // If the phone lookup didn't find a profile, fall back to the active session user.
-      if (profile == null) {
+      if (resolved['found'] != true) {
+        // Fallback: if phone lookup missed while already signed in, check own row.
         final currentUser = client.auth.currentUser;
         if (currentUser != null) {
-          final List<dynamic> res = await client
+          final ownRow = await client
               .from('profiles')
-              .select('id, pin_hash, phone')
+              .select('id, pin_hash')
               .eq('id', currentUser.id)
-              .limit(1);
-          if (res.isNotEmpty) {
-            profile = res.first as Map<String, dynamic>;
+              .maybeSingle();
+          if (ownRow != null) {
+            final stored = (ownRow['pin_hash'] ?? '').toString().trim();
+            if (stored.isEmpty) {
+              throw Exception('PIN not set for this account.');
+            }
+            if (stored == inputHash || stored == legacyHash) {
+              try {
+                await client
+                    .from('profiles')
+                    .update({
+                      'last_login_at': DateTime.now().toUtc().toIso8601String(),
+                    })
+                    .eq('id', currentUser.id);
+              } catch (_) {}
+              return true;
+            }
+            return false;
           }
         }
-      }
-
-      if (profile == null) {
         throw Exception('Profile not found.');
       }
 
-      final storedHash = (profile['pin_hash'] ?? '').toString();
-      debugPrint(
-        'verifyPin: profileId=${profile['id']} phone=${profile['phone']} auth_email=${profile['auth_email']} email=${profile['email']} storedHash=${storedHash.substring(0, storedHash.length > 8 ? 8 : storedHash.length)}...',
-      );
-
-      if (storedHash.isEmpty) {
+      if (resolved['has_pin'] != true) {
         throw Exception('PIN not set for this account.');
       }
 
-      if (storedHash == inputHash) {
-        await _signInProfileAccount(profile, phone, pin);
-        await syncProfilePhotoFromAuth();
+      if (resolved['matched'] != true) {
+        return false;
+      }
+
+      final activeUser = client.auth.currentUser;
+      final profileId = resolved['profile_id']?.toString();
+      if (activeUser == null || activeUser.id != profileId) {
+        final rawEmails = (resolved['auth_emails'] as List?) ?? const [];
+        await _signInWithCandidates(
+          [for (final e in rawEmails) e.toString()],
+          phone,
+          pin,
+        );
+      }
+
+      await syncProfilePhotoFromAuth();
+      final signedInId = client.auth.currentUser?.id ?? profileId;
+      if (signedInId != null && signedInId.isNotEmpty) {
         try {
           await client
               .from('profiles')
               .update({
                 'last_login_at': DateTime.now().toUtc().toIso8601String(),
               })
-              .eq('id', profile['id']);
+              .eq('id', signedInId);
         } catch (_) {}
-        return true;
       }
-
-      final legacyHash = hashPinLegacy(pin);
-      debugPrint(
-        'verifyPin: fallback legacyHash=${legacyHash.substring(0, 8)}... storedHash=${storedHash.substring(0, storedHash.length > 8 ? 8 : storedHash.length)}...',
-      );
-      if (storedHash == legacyHash) {
-        await _signInProfileAccount(profile, phone, pin);
-        await syncProfilePhotoFromAuth();
-        try {
-          await client
-              .from('profiles')
-              .update({
-                'last_login_at': DateTime.now().toUtc().toIso8601String(),
-              })
-              .eq('id', profile['id']);
-        } catch (_) {}
-        return true;
-      }
-
-      return false;
+      return true;
     } catch (e) {
       debugPrint('Error verifying PIN: $e');
-      _logSupabaseError(e, method: 'GET', path: '/rest/v1/profiles');
+      _logSupabaseError(
+        e,
+        method: 'POST',
+        path: '/rest/v1/rpc/resolve_login_auth_email',
+      );
       rethrow;
     }
   }

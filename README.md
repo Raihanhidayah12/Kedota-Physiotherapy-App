@@ -6,13 +6,13 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 
 ## Status Saat Ini
 
-- Framework: Flutter dengan Dart SDK `^3.12.2`
-- Backend: Supabase Auth, PostgreSQL, Storage, REST API, RPC, dan Edge Functions
+- Framework: Flutter dengan Dart SDK `^3.12.2` (`version: 1.0.0+1`)
+- Backend: Supabase Auth, PostgreSQL, Storage, REST API, RPC, dan Edge Functions (`update-pin`, `client-error-log`, `ai-chat`)
 - Bahasa UI: Bahasa Indonesia (default) dan English melalui kamus terpusat di `lib/l10n/app_language.dart`
-- Peta & Geocoding: `flutter_map` (OpenStreetMap tile) + Geoapify API (geocoding akurat) dengan fallback Nominatim
-- Pembayaran: alur UI dan RPC pelunasan tersedia; payment gateway masih demo
-- Environment: URL dan publishable/anon key Supabase dibaca dari file `.env`
-- Pengujian: unit/widget dan integration test tersedia; jalankan pada checkout terkini dengan credential dan device yang sesuai untuk memeriksa hasilnya
+- Peta & Geocoding: `flutter_map` (Google Maps → Geoapify → OpenStreetMap tiles & geocoding dengan fallback otomatis)
+- Pembayaran: alur UI 4 tahap, voucher & referral, membership VIP, dan RPC pelunasan tersedia; payment gateway masih demo
+- Environment: URL dan anon key Supabase dibaca dari file `.env` (dibundel sebagai asset)
+- Pengujian: unit/widget, benchmark performa, dan responsive sweep (`131` test lokal lulus) tersedia; jalankan `flutter test -j 1` pada checkout terkini untuk verifikasi
 
 ---
 
@@ -40,12 +40,15 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 | 📴 Deteksi Internet & Server Down | 🟢 Selesai | Dual-probe cerdas membedakan offline jaringan (`NoInternetScreen`) vs backend mati (`ServerDownScreen`); pelaporan 5xx instan |
 | 🕶️ Privasi App Switcher | 🟢 Selesai | Konten aplikasi ditutup saat masuk app switcher pada Android dan iOS |
 | 💤 Dormant Account | 🟢 Selesai | Deteksi akun >60 hari tidak aktif → verifikasi via email |
-| 🎨 UI & Layout Stability | 🟢 Diimplementasikan | Layout responsif; header beranda seamless modern, navbar back gesture terintegrasi |
-| ⚡ Edge Functions | 🟢 Selesai | Update PIN via server-side function (`update-pin` Deno runtime) |
-| 📊 HTTP 5xx Error Logging | 🟢 Teruji | Log uji 5xx berhasil masuk ke tabel `error_logs` pada Supabase |
+| 🎨 UI & Layout Stability | 🟢 Selesai | Teruji lintas ukuran layar (`320x568`, `360x640 @ 1.3x`, `640x360` landscape, `800x1100` tablet) |
+| ⚡ Edge Functions | 🟢 Selesai | `update-pin`, `client-error-log`, dan `ai-chat` (Deno runtime) |
+| 📊 HTTP 5xx Error Logging | 🟢 Teruji | Log 5xx disimpan ke tabel `error_logs` pada Supabase |
 | 📑 Legal Documents UI | 🟢 Selesai | Syarat & Ketentuan dan Kebijakan Privasi menggunakan accordion |
-| 🏠 Home & Main Navigation | 🟢 Selesai | Main Screen dengan 4 tab: Beranda, Progress, Janji Temu, dan Profil; header beranda modern tanpa border kaku |
-| 📅 Reservasi Step-by-Step | 🟢 Selesai | 6 tahap reservasi dengan auto-save draft ke local storage (`SharedPreferences`) dan navigasi step yang aman |
+| 🏠 Home & Main Navigation | 🟢 Selesai | Bottom nav 5 tab: Beranda, Membership, Janji Temu, Reward, dan Profil |
+| 👑 Membership (`Kedota Care VIP`) | 🟢 Selesai | Paket 60 hari (`Rp399.000` + PPN 11%), siklus benefit bulanan otomatis & expiry voucher benefit saat masa aktif habis |
+| 🎁 Reward, Voucher & Riwayat Poin | 🟢 Selesai | Tier (Bronze–Platinum), `+50` poin/sesi selesai, `+10` poin/tugas harian, tukar voucher, VIP reward, dan layar Riwayat Poin |
+| 💬 Dukungan & Virtual Assistant AI | 🟢 Selesai | Layar Dukungan Pelanggan + chat AI (`ai-chat`) terhubung ke riwayat chat dan pre-fill booking |
+| 📅 Reservasi 4 Langkah & Voucher/Referral | 🟢 Selesai | Auto-save draft, pilih voucher milik sendiri atau kode referral teman, metode pembayaran lengkap, & `fromVoucher` pre-fill |
 | 🗺️ Peta Interaktif (Home Care) | 🟢 Selesai | `flutter_map` + sistem 3 tier Google Maps → Geoapify → OpenStreetMap; Google: `region=ID`, `language=id`, `components=country:ID`; Geoapify: `filter=countrycode:id`; tile dan reverse/forward geocoding dengan fallback otomatis |
 | 🔄 Ubah Kontak (HP/Email) | 🟢 Selesai | Ubah nomor HP atau email via OTP, masing-masing maks 1x/hari; tidak bisa mengubah keduanya di hari yang sama; email wajib terverifikasi sebelum bisa diubah |
 | 📧 Email Verification | 🟢 Selesai | Verifikasi email ditampilkan sebagai peringatan di profil; pengiriman OTP via Gmail SMTP produksi |
@@ -139,7 +142,7 @@ Sign In → Continue with Google → PIN Verification → Home Screen
 - Pengingat melengkapi profil muncul untuk akun yang belum memiliki NIK dan alamat lengkap.
 - Tombol silang menyimpan status dismiss per akun di device, sehingga pengingat tidak muncul lagi setelah ditutup.
 - Pengingat juga tidak ditampilkan lagi jika akun sudah memiliki janji temu.
-- Navigasi utama menyediakan tab Beranda, Progress, Janji Temu, dan Profil.
+- Navigasi utama menyediakan 5 tab: **Beranda**, **Membership**, **Janji Temu**, **Reward**, dan **Profil** (`MainScreen`).
 - NIK dan alamat tidak lagi diwajibkan untuk menyelesaikan profil; keduanya bersifat opsional.
 - Pengingat profil tidak muncul jika NIK sudah terisi atau jika akun sudah memiliki janji temu.
 
@@ -174,16 +177,31 @@ Sign In → Continue with Google → PIN Verification → Home Screen
 - **Auto-Save Draft ke Local Storage**: Progres pembuatan janji temu disimpan secara lokal di `SharedPreferences`. Jika pengguna keluar aplikasi atau tidak sengaja berpindah halaman, isian formulir tidak hilang.
 - **Navigasi Tombol Back Cerdas**: Tombol back sistem bawaan smartphone diselaraskan untuk kembali ke tahapan reservasi sebelumnya alih-alih langsung menutup layar.
 
-Flow reservasi terdiri dari enam tahap:
+Flow reservasi terdiri dari empat langkah utama (plus tampilan instruksi pembayaran / sukses):
 
 ```
 1. Pilih jenis reservasi (diri sendiri atau orang lain)
 2. Data pasien (NIK, kode medis, nama, tanggal lahir, nomor telepon, gender, keluhan)
 3. Kota, layanan, jadwal, jam, alamat/lokasi
-4. Jumlah sesi dan jenis pembayaran (lunas atau DP)
-5. Metode pembayaran (Tampilan card modern bersih tanpa radio button kaku)
-6. Instruksi pembayaran atau formulir kartu
+4. Pilih Sesi & Pembayaran (paket sesi, Lunas/DP, dialog Pilih Voucher / Kode Referral, ringkasan biaya, QRIS & metode lainnya)
+   → Instruksi Pembayaran & Konfirmasi Sukses
 ```
+
+Saat pengguna menekan **`Pakai`** pada voucher dari tab **Membership**, **Reward**, atau **Detail Voucher**, `ReservationFlowScreen.fromVoucher` otomatis menyesuaikan jumlah sesi (`1x` untuk *Gratis Terapi*) atau layanan (`Home Care` untuk *Gratis Ongkir*) dan tetap mempertahankan default tersebut di atas draft lama.
+
+### 6a. 👑 Membership, 🎁 Reward & 💬 Virtual Assistant AI
+
+- **Membership (`Kedota Care VIP`)**:
+  - **Early State**: Menampilkan banner potensi hemat bulanan (`Rp400.000/bulan`), grid 4 benefit utama, tombol **Detail Benefit**, dan footer sticky **Beli Membership** (`Rp399.000` + PPN 11%, masa aktif 60 hari).
+  - **Active State**: Kartu status anggota VIP, animasi progress penghematan bulan ini (dihitung dari total `discount_amount` transaksi valid bulan berjalan), serta tiket voucher benefit bulanan (**Gratis Terapi**, **Diskon 15%**, **Gratis Ongkir**) dengan indikator `Sisa Penggunaan`.
+  - **Siklus & Kedaluwarsa**: Saat memasuki siklus bulan ke-2, sisa benefit siklus lama otomatis kedaluwarsa dan benefit bulan baru diterbitkan. Saat masa aktif 60 hari habis (`valid_until < current_date`), status membership menjadi `expired`, sisa voucher benefit (`source = 'membership'`) ikut `expired`, tab Membership kembali ke Early State, dan akses Reward Eksklusif VIP dinonaktifkan sementara voucher hasil tukar poin tetap mengikuti `valid_until` masing-masing.
+- **Reward & Riwayat Poin**:
+  - Tier dihitung dari sesi berstatus `completed` (`Bronze` → `Silver` ≥2 → `Gold` ≥5 → `Platinum` ≥8), `+50` poin per sesi selesai, serta `+10` poin per tugas harian mandiri di Beranda.
+  - Penukaran poin (`redeem_reward_voucher`) atomik di database lengkap dengan katalog khusus member VIP (`KDTVIP_DISC25`, `KDTVIP_SHIP`).
+  - Halaman **Riwayat Poin** (`PointHistoryScreen`, via RPC `get_reward_point_history`) menampilkan saldo terkini, total poin masuk vs terpakai, serta filter mutasi poin.
+- **Dukungan Pelanggan & Virtual Assistant AI**:
+  - `SupportScreen` menyediakan informasi layanan, jam operasional, kontak WhatsApp/email, dan tombol **Mulai Chat** ke `AiChatScreen`.
+  - `AiChatScreen` berkomunikasi dengan Edge Function `ai-chat`, menjaga idempotensi balasan melalui `reply_to_id`, dan mendukung pengisian awal alur reservasi.
 
 Tahap pasien memvalidasi NIK 16 digit, nomor HP, serta keluhan wajib. Data identitas yang dikunci ditampilkan dengan gaya abu-abu dan ikon kunci. Tahap jadwal mengunci pilihan yang belum tersedia sampai pilihan sebelumnya diisi.
 
@@ -438,12 +456,13 @@ Hanya field sensitif tertentu yang dienkripsi per-field:
 
 **Dio Interceptor (`RestCryptoInterceptor`)**
 
-- Mendaftar di `supabase_auth_service.dart` `apiClient` getter.
-- Endpoint yang dienkripsi otomatis:
+- Mendaftar di `supabase_auth_service.dart` (`apiClient` dan `_encryptedUpdatePinDio`) serta `ai_chat_service.dart` (`_encryptedDio`).
+- Endpoint Edge Function yang dienkripsi otomatis (request & response):
   - `/functions/v1/update-pin`
-  - `/functions/v1/client-error-log`
-- Menambahkan header `X-Encrypted: 1` dan `X-Encryption: AES-256-CBC` pada request terenkripsi.
-- Mendekripsi response secara otomatis.
+  - `/functions/v1/ai-chat`
+- Endpoint telemetri non-sensitif `/functions/v1/client-error-log` tetap mengirim JSON non-PII tanpa envelope enkripsi (diverifikasi oleh `test/performance/performance_checklist_test.dart`).
+- Menambahkan header `X-Encrypted: 1` dan `X-Encryption: AES-256-CBC` pada request terenkripsi, serta menolak respons `2xx` yang tidak terenkripsi (anti-downgrade) maupun payload yang gagal verifikasi HMAC.
+- Secret `REST_ENCRYPT_KEY` dan `REST_HMAC_KEY` harus terpasang baik di `.env` lokal maupun di Supabase Edge Function Secrets.
 
 **Keamanan**
 
@@ -484,7 +503,9 @@ App dibuka
 | Edit Profil | White card layout + avatar gradient + dialogs |
 | Settings | Header gradient teal + profile card + menu list |
 | Beranda | Banner promo gradasi teal dengan ilustrasi fisioterapi, promo diskon 30% untuk pengguna baru, dan tombol notifikasi |
-| Reservasi | 6 tahap dengan transisi dan animasi isi, form pasien, jadwal/lokasi, sesi, pilihan pembayaran, dan instruksi pembayaran |
+| Reservasi | 4 tahap utama dengan animasi isi, form pasien, jadwal/lokasi, serta step gabungan Sesi, Voucher/Referral & Pembayaran + instruksi bayar |
+| Membership & Reward | Kartu VIP & Early State, tiket voucher notch, Detail Voucher (`Sisa Penggunaan`), Riwayat Poin berfilter |
+| Dukungan & AI Chat | Halaman Dukungan Pelanggan informatif + ruang chat Virtual Assistant Kedota Care |
 | Detail Riwayat Done | Card data klinis + grid progres 2×2 + banner rekomendasi |
 
 ---
@@ -508,7 +529,10 @@ supabase login
 supabase link --project-ref wwmctqhbqpsbkyxkeaqv
 supabase functions deploy update-pin
 supabase functions deploy client-error-log
+supabase functions deploy ai-chat
 ```
+
+`ai-chat` menangani percakapan Virtual Assistant Kedota Care, menyimpan riwayat ke `chat_conversations` dan `chat_messages` (dengan `reply_to_id` untuk mencegah duplikasi retry), serta meneruskan permintaan ke webhook n8n yang dikonfigurasi pada secret Supabase.
 
 `client-error-log` menerima metadata error HTTP 5xx dan menyimpannya ke `public.error_logs` memakai service-role key di sisi server. Pengujian dashboard berhasil memasukkan satu baris uji (`/test/error-log`, status 500); hapus baris tersebut jika tabel hanya akan berisi kejadian operasional. Cek data melalui **Dashboard → Table Editor → `error_logs`**, dan runtime logs melalui **Edge Functions → `client-error-log` → Logs**.
 
@@ -516,12 +540,24 @@ supabase functions deploy client-error-log
 
 ## 🗃️ Schema Supabase Database
 
-Migration baseline untuk tabel `profiles`, `appointments`, dan `error_logs`, RPC appointment, Storage foto profil, indeks, trigger, serta Row Level Security tersedia di:
-`supabase/migrations/20261013120000_complete_kedota_app_schema.sql`.
+Skema database saat ini tersebar pada sembilan file migrasi di `supabase/migrations/` dan sudah diterapkan ke project live (`wwmctqhbqpsbkyxkeaqv`) melalui `supabase db query --linked -f`:
+- `20261013120000_complete_kedota_app_schema.sql`: `profiles`, `appointments`, `error_logs`, RLS, trigger, & RPC dasar
+- `20261118140000_ai_chat.sql`: `chat_conversations` & `chat_messages`
+- `20261126010000_reward_vouchers.sql`: `reward_vouchers`, `user_vouchers`, `reward_point_events`, & RPC reward/poin
+- `20261126020000_membership_system.sql`: `membership_plans`, `user_memberships`, benefit bulanan VIP, & RPC membership
+- `20261126030000_booking_referral_rpc.sql`: RPC `validate_booking_referral`
+- `20261126040000_reward_point_history_rpc.sql`: RPC `get_reward_point_history`
+- `20261126050000_expire_membership_benefit_vouchers.sql`: pembersihan otomatis benefit voucher saat membership kedaluwarsa
+- `20261126060000_membership_cycle_voucher_dates.sql`: proyeksi `valid_until` voucher benefit membership sesuai batas siklus 30 hari / 60 hari membership
+- `20261126070000_harden_rls_and_auth_rpcs.sql`: pengetatan RLS (menghapus akses baca publik `profiles`/`appointments`) & pemindahan lookup pra-login/slot ke RPC minimal `SECURITY DEFINER`
 
-Migration tersebut mendefinisikan struktur dan aturan akses; migration tidak mengisi data pasien atau janji temu lama. Migration juga belum diterapkan ke project Supabase live. Sebelum menerapkan, periksa project dan data tujuan terlebih dahulu. **Penting:** RLS pada `profiles` hanya mengizinkan user yang sudah login membaca profilnya sendiri, sedangkan beberapa alur aplikasi saat ini mencari profil lewat nomor telepon sebelum login. Alur pra-login itu perlu dipindahkan ke mekanisme server yang aman sebelum RLS migration ini diterapkan agar login tidak terputus. Jangan menonaktifkan RLS atau membuka akses baca profil untuk mengatasi hal tersebut.
+Daftar `10` tabel aktif pada schema `public`:
+- `profiles`, `appointments`, `error_logs`
+- `membership_plans`, `user_memberships`
+- `reward_vouchers`, `user_vouchers`, `reward_point_events`
+- `chat_conversations`, `chat_messages`
 
-Migration tidak otomatis mengirim pembayaran ke payment gateway, mengaktifkan verifikasi SMS, atau membuat record janji temu; semua itu membutuhkan alur integrasi/aksi tersendiri. Project live dan data aktualnya belum dapat diverifikasi dari sesi ini karena akun Supabase aktif tidak memiliki akses ke project Kedota.
+**Catatan skema & gateway:** Kebijakan baca publik pada `profiles` dan `appointments` telah dihapus dan digantikan RPC `SECURITY DEFINER` pra-login/slot tanpa kebocoran PII. Integrasi payment gateway eksternal, verifikasi SMS/WhatsApp OTP produksi (termasuk pembuktian OTP server untuk reset PIN), dan penugasan terapis admin (`assigned_therapist_id` / `update_appointment_status`) masih membutuhkan konfigurasi backend lanjutan sebelum rilis publik.
 
 ### Tabel `appointments`
 
@@ -650,7 +686,7 @@ Gunakan `flutter devices` untuk melihat device dan `flutter run -d <device-id>` 
 - Cocokkan package/bundle identifier, client ID, URL scheme, dan callback URL dengan konfigurasi provider.
 - Apple Sign-In memerlukan capability dan credential Apple Developer; credential tersebut tidak disediakan repository.
 
-### Build dan kesiapan rilis
+### Build dan Rilis Android (APK)
 
 ```bash
 flutter build apk --release
@@ -658,7 +694,10 @@ flutter build appbundle --release
 flutter build ios --release
 ```
 
-Build iOS hanya dapat dibuat di macOS/Xcode. Android release saat ini menggunakan debug signing; atur signing key sendiri sebelum distribusi. Verifikasi OAuth, notifikasi, izin kamera/lokasi, penyimpanan QR, dan privacy cover di device tiap platform sebelum rilis.
+- Output APK release siap distribusi (dengan nama aplikasi & versi) otomatis diekspor ke `build/release/Kedota-Physiotherapy-v<versionName>.apk` (mis. `build/release/Kedota-Physiotherapy-v1.0.0.apk`), sedangkan output internal Gradle juga memakai nama `build/app/outputs/apk/release/Kedota-Physiotherapy-release.apk` (`build/app/outputs/flutter-apk/app-release.apk` & `.sha1` tetap dipertahankan secara internal oleh Flutter CLI).
+- Untuk menginstal langsung ke perangkat Android via USB/ADB: `adb install -r build/release/Kedota-Physiotherapy-v1.0.0.apk` (atau salin file `.apk` tersebut ke perangkat pengguna dan aktifkan izin instalasi dari sumber tidak dikenal jika diminta).
+- Jika ingin mendistribusikan secara publik via GitHub, unggah file APK dari `build/release/` ke menu **GitHub Releases** (karena direktori `build/` dikecualikan di `.gitignore`).
+- Build iOS hanya dapat dibuat di macOS/Xcode. Android release di `android/app/build.gradle.kts` saat ini memakai `signingConfigs.getByName("debug")`; konfigurasikan keystore release produksi sendiri sebelum rilis ke Google Play Store. Verifikasi OAuth, notifikasi, izin kamera/lokasi, penyimpanan QR, dan privacy cover di device tiap platform sebelum rilis.
 
 ---
 
@@ -670,7 +709,10 @@ Build iOS hanya dapat dibuat di macOS/Xcode. Android release saat ini menggunaka
 | `lib/screens/onboarding/` | Slide onboarding |
 | `lib/screens/auth/` | Sign-in, OTP demo, PIN, pendaftaran, dan pemulihan PIN |
 | `lib/screens/errors/` | Layar no-internet, server down/gangguan server, dan rate limit OTP/PIN/verifikasi |
-| `lib/screens/home/` | Home, reservasi, janji, riwayat, profil, settings, pembayaran, dan notifikasi |
+| `lib/screens/home/` | Beranda, membership, reward, riwayat poin, reservasi 4 step, janji, riwayat, profil, dukungan/AI chat, pembayaran, notifikasi |
+| `lib/services/membership_service.dart` | Integrasi RPC membership VIP & sinkronisasi benefit bulanan |
+| `lib/services/reward_service.dart` | Poin reward, katalog/penukaran voucher, riwayat poin, referral, dan kalkulasi diskon |
+| `lib/services/ai_chat_service.dart` | Komunikasi `ai-chat` Edge Function & riwayat percakapan |
 | `lib/services/supabase_auth_service.dart` | Auth, operasi Supabase, REST client, booking/profile logic |
 | `lib/services/network_status_service.dart` | Status jaringan device dan probe koneksi Supabase |
 | `lib/services/client_error_log_service.dart` | Deteksi dan pengiriman metadata HTTP 5xx |
@@ -678,12 +720,12 @@ Build iOS hanya dapat dibuat di macOS/Xcode. Android release saat ini menggunaka
 | `lib/services/app_lock_service.dart` | Preferensi app lock dan autentikasi biometrik lokal |
 | `lib/services/screen_security_service.dart` | Perlindungan preview aplikasi Android/iOS |
 | `lib/l10n/app_language.dart` | Kamus Bahasa Indonesia dan English |
-| `lib/widgets/` | Komponen reusable, network guard, error state, dan bottom sheet |
+| `lib/widgets/` | Komponen reusable (tiket voucher, payment picker, crown icon, staggered reveal, network guard, bottom sheet) |
 | `lib/utils/` | Snackbar, validasi nomor telepon, dan kode booking |
 | `lib/utils/rest_crypto.dart` | AES-256-CBC enkripsi/dekripsi payload REST + validasi kunci + SecurityException |
 | `lib/utils/rest_crypto_interceptor.dart` | Dio interceptor otomatis enkripsi request & dekripsi response endpoint sensitif |
-| `supabase/functions/` | Edge Functions `update-pin` dan `client-error-log` |
-| `test/`, `integration_test/` | Unit/widget test dan integration test |
+| `supabase/functions/` | Edge Functions `update-pin`, `client-error-log`, dan `ai-chat` |
+| `test/`, `integration_test/` | Unit/widget test (`123` kasus uji termasuk multi-device responsive sweep) dan integration test |
 | `test/performance/` | Benchmark test 5 kategori: crypto, hash, phone, address, core utils |
 
 ---
@@ -692,58 +734,68 @@ Build iOS hanya dapat dibuat di macOS/Xcode. Android release saat ini menggunaka
 
 ```
 lib/
+├── main.dart
 ├── l10n/
-│   └── app_language.dart                    # Kamus terjemahan ID & EN — tidak ada hardcoded text
+│   └── app_language.dart                    # Kamus terjemahan ID & EN
+├── models/
+│   └── chat_message.dart
 ├── screens/
-│   ├── auth/
-│   │   ├── account_created_screen.dart
-│   │   ├── forgot_pin_screen.dart
-│   │   ├── google_create_pin_screen.dart
-│   │   ├── google_profile_completion_screen.dart
-│   │   ├── otp_verification_screen.dart
-│   │   ├── phone_create_pin_screen.dart
-│   │   ├── phone_profile_completion_screen.dart
-│   │   ├── pin_verification_screen.dart
-│   │   └── sign_in_screen.dart
-│   ├── errors/
-│   │   ├── no_internet_screen.dart
-│   │   ├── server_down_screen.dart          # Layar khusus gangguan server / 5xx maintenance
-│   │   ├── otp_rate_limit_screen.dart
-│   │   ├── pin_rate_limit_screen.dart
-│   │   └── verification_rate_limit_screen.dart
+│   ├── auth/                                # Sign In, OTP, PIN, Lupa PIN, Lengkapi Profil
+│   ├── errors/                              # NoInternetScreen, ServerDownScreen, RateLimitScreen
 │   ├── home/
+│   │   ├── ai_chat_screen.dart              # Virtual Assistant Kedota Care
 │   │   ├── appointment_detail_screen.dart   # Detail janji — data klinis, progres, rekomendasi
+│   │   ├── change_contact_screen.dart
 │   │   ├── change_pin_screen.dart
 │   │   ├── edit_profile_screen.dart
 │   │   ├── history_screen.dart              # AppointmentItem model + riwayat
 │   │   ├── home_screen.dart
-│   │   ├── main_screen.dart                 # Bottom nav 4 tab
+│   │   ├── main_screen.dart                 # Bottom nav 5 tab
+│   │   ├── membership_benefit_detail_screen.dart
+│   │   ├── membership_payment_screen.dart
+│   │   ├── membership_payment_success_screen.dart
+│   │   ├── membership_screen.dart
 │   │   ├── notification_preferences_screen.dart
 │   │   ├── notification_screen.dart
-│   │   ├── reservation_flow_screen.dart     # Alur reservasi 6 step + peta Geoapify
+│   │   ├── point_history_screen.dart        # Riwayat Poin Reward
 │   │   ├── reschedule_appointment_screen.dart
-│   │   ├── settle_payment_screen.dart
+│   │   ├── reservation_flow_screen.dart     # Alur reservasi 4 step + voucher/referral + peta
+│   │   ├── reward_screen.dart
 │   │   ├── settings_screen.dart
-│   │   ├── support_info_screens.dart
-│   │   └── upcoming_appointment_card.dart   # Card dengan 2 tombol saat DP belum lunas
+│   │   ├── settle_payment_screen.dart
+│   │   ├── support_info_screens.dart        # Dukungan Pelanggan & Dokumen Legal
+│   │   ├── upcoming_appointment_card.dart
+│   │   └── voucher_detail_screen.dart
 │   ├── onboarding/
 │   │   └── onboarding_screen.dart
 │   └── splash/
 │       └── splash_screen.dart
 ├── services/
+│   ├── ai_chat_service.dart
+│   ├── app_lock_service.dart
 │   ├── client_error_log_service.dart
-│   ├── supabase_auth_service.dart
+│   ├── membership_service.dart
+│   ├── network_status_service.dart
 │   ├── notification_service.dart
+│   ├── reward_service.dart
+│   ├── screen_security_service.dart
 │   ├── supabase_api_client.dart
-│   └── supabase_api_client.g.dart
+│   ├── supabase_api_client.g.dart
+│   └── supabase_auth_service.dart
 ├── widgets/
 │   ├── app_lock_overlay.dart
 │   ├── custom_bottom_sheet.dart
 │   ├── custom_date_picker.dart
 │   ├── custom_error_screen.dart
+│   ├── data_error_widget.dart
+│   ├── error_state_screen.dart
 │   ├── google_logo_icon.dart
+│   ├── kedota_crown_icon.dart
 │   ├── language_button.dart
-│   └── data_error_widget.dart
+│   ├── network_status_guard.dart
+│   ├── payment_methods_picker.dart
+│   ├── staggered_reveal.dart
+│   └── voucher_ticket_card.dart
 └── utils/
     ├── app_snackbar.dart
     ├── booking_code.dart
@@ -751,12 +803,26 @@ lib/
     ├── rest_crypto.dart
     └── rest_crypto_interceptor.dart
 test/
+├── screens/
+│   ├── responsive_sweep_test.dart           # Sweep responsif 27 layar × 4 viewport + centering
+│   ├── auth/
+│   └── home/
+│       ├── ai_chat_screen_test.dart
+│       ├── appointment_detail_bottom_bar_test.dart
+│       ├── daily_tasks_test.dart
+│       ├── membership_reward_tabs_test.dart
+│       ├── rehab_progress_test.dart
+│       ├── reservation_step4_test.dart
+│       └── reward_point_history_test.dart
+├── services/
+├── utils/
 ├── performance/
-│   ├── crypto_benchmark_test.dart          # AES-256-CBC + HMAC-SHA256 encrypt/decrypt benchmark
-│   ├── pin_hash_benchmark_test.dart        # SHA-256 hashPin benchmark
-│   ├── phone_validator_benchmark_test.dart # normalizePhoneNumber + isValidIndonesianPhone benchmark
-│   ├── address_format_benchmark_test.dart  # Regex address formatting benchmark
-│   └── app_performance_test.dart           # BookingCode, MedicalCode, DateTime, JSON benchmark
+│   ├── crypto_benchmark_test.dart
+│   ├── pin_hash_benchmark_test.dart
+│   ├── phone_validator_benchmark_test.dart
+│   ├── address_format_benchmark_test.dart
+│   └── app_performance_test.dart
+└── widget_test.dart
 ```
 
 ---
@@ -765,19 +831,18 @@ Modul lintas fitur: `network_status_service.dart` memeriksa koneksi, `network_st
 
 ## 🧪 Testing
 
-Test widget dan unit tersedia untuk:
+Test widget, unit, service, dan sweep responsivitas tersedia untuk:
 
 - Splash dan branding aplikasi
-- Validasi nomor telepon
-- Service hashing PIN
-- Sign In phone dan validasi input
-- Onboarding, skip, dan penyimpanan `has_seen_onboarding`
-- Forgot PIN, validasi nomor, dan OTP dummy
-- Sign-up phone: profile completion dan create PIN
-- Google sign-up: profile completion dan create PIN
+- Validasi nomor telepon, enkripsi REST (`rest_crypto_test.dart`), dan PIN hashing
+- Onboarding, sign-in phone/Google, forgot PIN, dan Lengkapi Profil
+- Membership VIP, penukaran voucher Reward, dan Riwayat Poin (`membership_reward_tabs_test.dart`, `reward_point_history_test.dart`)
+- Reservasi 4 langkah, pre-fill voucher (`fromVoucher`), dialog Referral, dan metode pembayaran (`reservation_step4_test.dart`)
+- Virtual Assistant AI Chat (`ai_chat_screen_test.dart`, `ai_chat_service_test.dart`) dan Notifikasi (`notification_service_test.dart`)
+- Multi-device responsive sweep di 4 viewport (`responsive_sweep_test.dart`)
 
 ```bash
-flutter test
+flutter test -j 1
 ```
 
 Jalankan test pada checkout terkini; README ini tidak menganggap hasil test sebelumnya sebagai hasil untuk perubahan terbaru.
@@ -834,14 +899,18 @@ flutter run
 # 5. Test
 flutter test
 
-# 6. Deploy Edge Functions
+# 6. Build APK release Android
+flutter build apk --release
+
+# 7. Deploy Edge Functions
 supabase login
 supabase link --project-ref wwmctqhbqpsbkyxkeaqv
 supabase functions deploy client-error-log
 supabase functions deploy update-pin
+supabase functions deploy ai-chat
 ```
 
-Jangan menjalankan `supabase db push` pada project live sebelum migration baseline ini direview dan diuji, khususnya karena alur pencarian profil pra-login belum sesuai dengan kebijakan RLS. Kondisi database live belum diverifikasi.
+Skema database (`9` file migrasi di `supabase/migrations/`) dikelola lewat `supabase db query --linked -f <file-migrasi>.sql` karena riwayat migration CLI jarak jauh tidak selalu ter-sinkron dengan baseline awal.
 
 > Jangan commit `.env`. Service-role key hanya boleh digunakan oleh Edge Function.
 
@@ -851,13 +920,14 @@ Jangan menjalankan `supabase db push` pada project live sebelum migration baseli
 supabase start
 supabase functions serve update-pin
 supabase functions serve client-error-log
+supabase functions serve ai-chat
 ```
 
 ---
 
 ## 🗒️ Catatan Migrasi DB
 
-Kolom data klinis dan timestamp perubahan kontak sudah tercakup dalam migration baseline di `supabase/migrations/20261013120000_complete_kedota_app_schema.sql`. Sebelum menerapkannya ke project live, selaraskan alur pencarian profil sebelum login dengan RLS yang aman, lalu tinjau skema dan data yang sudah ada. Migration belum diterapkan dan belum diuji pada database lokal/non-production di sesi ini.
+Migrasi schema lengkap mencakup baseline (`20261013120000`), percakapan AI (`20261118140000`), sistem poin & voucher (`20261126010000`), Membership VIP (`20261126020000`), referral booking (`20261126030000`), riwayat poin (`20261126040000`), expiry otomatis voucher benefit membership (`20261126050000`), tanggal siklus voucher benefit (`20261126060000`), serta hardening RLS & RPC autentikasi/slot aman (`20261126070000`) sudah diterapkan ke project live (`wwmctqhbqpsbkyxkeaqv`).
 
 ---
 

@@ -67,20 +67,15 @@ class _RescheduleAppointmentScreenState
 
   Future<void> _loadBookedTimes() async {
     try {
-      final rows = await _service.client
-          .from('appointments')
-          .select('id, appointment_time')
-          .eq('appointment_date', _date.toIso8601String().substring(0, 10))
-          .eq('service_type', widget.appointment.serviceType)
-          .eq('clinic_name', widget.appointment.clinicName)
-          .eq('appointment_status', 'upcoming')
-          .neq('id', widget.appointment.id);
+      final times = await _service.getBookedAppointmentTimes(
+        dateIso: _date.toIso8601String().substring(0, 10),
+        serviceType: widget.appointment.serviceType,
+        clinicName: widget.appointment.clinicName,
+        excludeAppointmentId: widget.appointment.id,
+      );
       if (!mounted) return;
       setState(() {
-        _bookedTimes = (rows as List)
-            .map((row) => row['appointment_time']?.toString().substring(0, 5))
-            .whereType<String>()
-            .toSet();
+        _bookedTimes = times;
       });
     } catch (error) {
       debugPrint('Reschedule time availability load failed: $error');

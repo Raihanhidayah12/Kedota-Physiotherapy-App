@@ -106,95 +106,118 @@ class _MembershipPaymentSuccessScreenState
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        child: SizedBox(
+          width: double.infinity,
           child: Column(
             children: [
-              const Spacer(),
-              ScaleTransition(
-                scale: _haloScale,
-                child: Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    color: _successGreen.withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: ScaleTransition(
-                    scale: _badgeScale,
-                    child: Container(
-                      width: 68,
-                      height: 68,
-                      decoration: const BoxDecoration(
-                        color: _successGreen,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.check_rounded,
-                        color: Colors.white,
-                        size: 38,
-                      ),
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 24,
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 22),
-              FadeTransition(
-                opacity: _textFade,
-                child: SlideTransition(
-                  position: _textSlide,
-                  child: Column(
-                    children: [
-                      Text(
-                        t(context, 'membershipPaymentSuccessTitle'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: _teal,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        t(context, 'membershipPaymentSuccessSubtitle'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          color: _ink2,
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const Spacer(),
-              FadeTransition(
-                opacity: _textFade,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: Text.rich(
-                    key: ValueKey(_secondsRemaining),
-                    TextSpan(
-                      style: const TextStyle(fontSize: 12.5, color: _ink2),
-                      children: [
-                        TextSpan(text: t(context, 'membershipRedirectPrefix')),
-                        TextSpan(
-                          text: t(context, 'membershipRedirectSeconds')
-                              .replaceFirst('{sec}', '$_secondsRemaining'),
-                          style: const TextStyle(
-                            color: _teal,
-                            fontWeight: FontWeight.w700,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 340),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ScaleTransition(
+                            scale: _haloScale,
+                            child: Container(
+                              width: 96,
+                              height: 96,
+                              decoration: BoxDecoration(
+                                color: _successGreen.withValues(alpha: 0.14),
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: ScaleTransition(
+                                scale: _badgeScale,
+                                child: Container(
+                                  width: 68,
+                                  height: 68,
+                                  decoration: const BoxDecoration(
+                                    color: _successGreen,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.check_rounded,
+                                    color: Colors.white,
+                                    size: 38,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 22),
+                          FadeTransition(
+                            opacity: _textFade,
+                            child: SlideTransition(
+                              position: _textSlide,
+                              child: Column(
+                                children: [
+                                  Text(
+                                    t(context, 'membershipPaymentSuccessTitle'),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800,
+                                      color: _teal,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    t(
+                                      context,
+                                      'membershipPaymentSuccessSubtitle',
+                                    ),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      color: _ink2,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    textAlign: TextAlign.center,
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: FadeTransition(
+                  opacity: _textFade,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: Text.rich(
+                      key: ValueKey(_secondsRemaining),
+                      TextSpan(
+                        style: const TextStyle(fontSize: 12.5, color: _ink2),
+                        children: [
+                          TextSpan(
+                            text: t(context, 'membershipRedirectPrefix'),
+                          ),
+                          TextSpan(
+                            text: t(context, 'membershipRedirectSeconds')
+                                .replaceFirst('{sec}', '$_secondsRemaining'),
+                            style: const TextStyle(
+                              color: _teal,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),

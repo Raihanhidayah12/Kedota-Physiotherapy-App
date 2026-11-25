@@ -21,6 +21,7 @@ class RestCryptoInterceptor extends Interceptor {
   /// Endpoints that require payload encryption.
   static const _encryptedPaths = <String>[
     '/functions/v1/update-pin',
+    '/functions/v1/ai-chat',
   ];
 
   static bool _shouldEncrypt(String path) =>
@@ -66,12 +67,38 @@ class RestCryptoInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
+    final statusCode = response.statusCode ?? 0;
+    final requiresEncryptedResponse =
+        _shouldEncrypt(response.requestOptions.path) &&
+        statusCode >= 200 &&
+        statusCode < 300;
+
     final isEncryptedResponse =
         response.headers.value('X-Encrypted') == '1' ||
         (response.data is Map &&
             (response.data as Map).containsKey('data') &&
             (response.data as Map).containsKey('iv') &&
             (response.data as Map).containsKey('sig'));
+
+    if (requiresEncryptedResponse &&
+        (!isEncryptedResponse || response.data is! Map)) {
+      debugPrint(
+        '[RestCrypto] 🚨 Unencrypted 2xx response rejected: '
+        '${response.requestOptions.path}',
+      );
+      handler.reject(
+        DioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          error:
+              'RestCrypto: expected encrypted response for '
+              '${response.requestOptions.path}',
+          type: DioExceptionType.badResponse,
+        ),
+        true,
+      );
+      return;
+    }
 
     if (isEncryptedResponse && response.data is Map) {
       try {
@@ -89,7 +116,7 @@ class RestCryptoInterceptor extends Interceptor {
           DioException(
             requestOptions: response.requestOptions,
             response: response,
-            error: e.toString(),
+            error: e,
             type: DioExceptionType.badResponse,
           ),
           true,

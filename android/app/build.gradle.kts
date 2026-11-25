@@ -50,8 +50,25 @@ kotlin {
     }
 }
 
+base {
+    archivesName.set("Kedota-Physiotherapy")
+}
+
 flutter {
     source = "../.."
+}
+
+val exportNamedReleaseApk by tasks.registering(Copy::class) {
+    val appVersion = android.defaultConfig.versionName ?: "1.0.0"
+    from(layout.buildDirectory.dir("outputs/apk/release")) {
+        include("Kedota-Physiotherapy-release.apk")
+    }
+    into(rootProject.layout.buildDirectory.dir("release"))
+    rename { "Kedota-Physiotherapy-v$appVersion.apk" }
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy(exportNamedReleaseApk)
 }
 
 dependencies {

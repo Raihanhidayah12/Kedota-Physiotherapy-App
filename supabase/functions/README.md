@@ -66,9 +66,9 @@ URL and secret exist only as Edge Function secrets and never ship in the APK.
 
 **Path:** `ai-chat/index.ts` (tables: `supabase/migrations/20261118140000_ai_chat.sql`)
 
-**Method:** POST, `Authorization: Bearer <user JWT>` (anonymous users rejected)
+**Method:** POST, `Authorization: Bearer <user JWT>` (anonymous users rejected), requires `X-Encrypted: 1` and `X-Encryption: AES-256-CBC`
 
-**Request Body:**
+**Request Body (decrypted payload inside encrypted `{ "data", "iv", "sig" }` envelope):**
 ```json
 {
   "conversation_id": "uuid or null (null starts a new conversation)",
@@ -78,7 +78,7 @@ URL and secret exist only as Edge Function secrets and never ship in the APK.
 }
 ```
 
-**Response (200):**
+**Response (200):** encrypted `{ "data", "iv", "sig" }` envelope (`X-Encrypted: 1`, `X-Encryption: AES-256-CBC`) whose decrypted body is:
 ```json
 {
   "conversation_id": "uuid",
@@ -118,6 +118,9 @@ URL and secret exist only as Edge Function secrets and never ship in the APK.
 **Secrets (in addition to the automatic ones):**
 ```bash
 supabase secrets set N8N_CHAT_WEBHOOK_URL=https://<n8n-host>/webhook/kedota-app-chat
+supabase secrets set N8N_CHAT_WEBHOOK_SECRET=<webhook-secret>
+supabase secrets set REST_ENCRYPT_KEY=<64-hex-chars> REST_HMAC_KEY=<64-hex-chars>
+```
 supabase secrets set N8N_CHAT_WEBHOOK_SECRET=<same value as the n8n Header Auth credential>
 ```
 

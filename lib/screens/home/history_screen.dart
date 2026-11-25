@@ -447,6 +447,7 @@ class _HistoryBodyState extends State<HistoryBody>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
+                flex: 5,
                 child: FadeTransition(
                   opacity: _titleFade,
                   child: SlideTransition(
@@ -473,18 +474,28 @@ class _HistoryBodyState extends State<HistoryBody>
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              FadeTransition(
-                opacity: _btnFade,
-                child: SlideTransition(
-                  position: _btnSlide,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildRefreshBtn(),
-                      const SizedBox(width: 8),
-                      _buildNewAppointmentBtn(),
-                    ],
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 6,
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: FadeTransition(
+                    opacity: _btnFade,
+                    child: SlideTransition(
+                      position: _btnSlide,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildRefreshBtn(),
+                            const SizedBox(width: 8),
+                            _buildNewAppointmentBtn(),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
