@@ -26,6 +26,15 @@ android {
         versionName = flutter.versionName
     }
 
+    // AGP's default asset patterns drop dotfiles (".*"), which removes the
+    // `.env` asset that flutter_dotenv loads at startup. Same defaults, minus ".*".
+    androidResources {
+        ignoreAssetsPatterns.clear()
+        ignoreAssetsPatterns.addAll(
+            listOf("!.svn", "!.git", "!.ds_store", "!*.scc", "<dir>_*", "!CVS", "!thumbs.db", "!picasa.ini", "!*~"),
+        )
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

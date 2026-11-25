@@ -1160,6 +1160,43 @@ Device information, application activity logs, and usage data for security and s
         'Complete your payment before the specified deadline.',
     'stepOf': '{current} / {total}',
     'homeCareCity': 'Home Care {city}',
+    // ai_chat_screen
+    'aiChatTitle': 'Virtual Assistant',
+    'aiChatMenuTitle': 'Virtual Assistant (AI)',
+    'aiChatMenuDesc': 'Ask about prices, services, and your schedule, 24/7',
+    'aiChatBanner':
+        'Answered automatically by AI, not a medical diagnosis. In an emergency, go to the ER right away.',
+    'aiChatGreeting': 'Hi! How can I help?',
+    'aiChatGreetingDesc':
+        'Ask about package prices, branch locations, or your therapy schedule.',
+    'aiChatSuggestionPrice': 'How much is a therapy package?',
+    'aiChatSuggestionSchedule': 'When is my next session?',
+    'aiChatSuggestionLocation': 'Where are the Kedota branches?',
+    'aiChatInputHint': 'Type your question...',
+    'aiChatSend': 'Send',
+    'aiChatNewConversation': 'New conversation',
+    'aiChatTyping': 'The assistant is typing',
+    'aiChatTapToRetry': 'Tap to retry.',
+    'aiChatActionBooking': 'Book a Session',
+    'aiChatActionWhatsApp': 'Chat with CS on WhatsApp',
+    'aiChatWhatsAppPrefill':
+        'Hello Kedota, I would like to talk to Customer Service. (from the app)',
+    'aiChatWhatsAppFailed': 'WhatsApp could not be opened.',
+    'aiChatErrorRateLimited':
+        'Too many messages. Try again in {seconds} seconds.',
+    'aiChatErrorInProgress':
+        'Your previous message is still being answered. Try again shortly.',
+    'aiChatErrorTimeout': 'The assistant took too long to answer.',
+    'aiChatErrorUnavailable':
+        'The assistant is unavailable right now. Try again later or chat with CS on WhatsApp.',
+    'aiChatErrorNetwork': 'No internet connection.',
+    'aiChatErrorSession': 'Your session has ended. Please sign in again.',
+    'aiChatErrorInactive': 'Your account is not active.',
+    'aiChatErrorGeneric': 'Message not sent.',
+    'aiChatConsentTitle': 'Before you start',
+    'aiChatConsentBody':
+        'Your questions are processed by a third-party AI service and saved as chat history. Do not send your ID number, bank details, or other sensitive data. AI answers are not a medical diagnosis.',
+    'aiChatConsentAccept': 'I Understand',
     // settle_payment_screen
     'currencyPrefix': 'Rp',
     'paymentErrorGeneric': 'Payment failed. Please try again.',
@@ -2199,6 +2236,43 @@ Informasi perangkat, log aktivitas aplikasi, dan data penggunaan untuk keperluan
         'Selesaikan pembayaran sebelum batas waktu yang ditentukan.',
     'stepOf': '{current} / {total}',
     'homeCareCity': 'Home Care {city}',
+    // ai_chat_screen
+    'aiChatTitle': 'Asisten Virtual',
+    'aiChatMenuTitle': 'Asisten Virtual (AI)',
+    'aiChatMenuDesc': 'Tanya harga, layanan, dan jadwal Anda, 24 jam',
+    'aiChatBanner':
+        'Dijawab otomatis oleh AI, bukan diagnosis medis. Untuk keadaan darurat, segera ke IGD.',
+    'aiChatGreeting': 'Halo! Ada yang bisa dibantu?',
+    'aiChatGreetingDesc':
+        'Tanyakan harga paket, lokasi cabang, atau jadwal terapi Anda.',
+    'aiChatSuggestionPrice': 'Berapa harga paket terapi?',
+    'aiChatSuggestionSchedule': 'Kapan jadwal terapi saya?',
+    'aiChatSuggestionLocation': 'Di mana saja cabang Kedota?',
+    'aiChatInputHint': 'Tulis pertanyaan...',
+    'aiChatSend': 'Kirim',
+    'aiChatNewConversation': 'Percakapan baru',
+    'aiChatTyping': 'Asisten sedang mengetik',
+    'aiChatTapToRetry': 'Ketuk untuk coba lagi.',
+    'aiChatActionBooking': 'Buat Reservasi',
+    'aiChatActionWhatsApp': 'Chat CS via WhatsApp',
+    'aiChatWhatsAppPrefill':
+        'Halo Kedota, saya ingin bicara dengan Customer Service. (dari aplikasi)',
+    'aiChatWhatsAppFailed': 'WhatsApp tidak dapat dibuka.',
+    'aiChatErrorRateLimited':
+        'Terlalu banyak pesan. Coba lagi dalam {seconds} detik.',
+    'aiChatErrorInProgress':
+        'Pesan sebelumnya masih dijawab. Coba lagi sebentar.',
+    'aiChatErrorTimeout': 'Asisten terlalu lama menjawab.',
+    'aiChatErrorUnavailable':
+        'Asisten sedang tidak tersedia. Coba lagi nanti atau chat CS via WhatsApp.',
+    'aiChatErrorNetwork': 'Tidak ada koneksi internet.',
+    'aiChatErrorSession': 'Sesi Anda berakhir. Silakan masuk kembali.',
+    'aiChatErrorInactive': 'Akun Anda tidak aktif.',
+    'aiChatErrorGeneric': 'Pesan gagal dikirim.',
+    'aiChatConsentTitle': 'Sebelum mulai',
+    'aiChatConsentBody':
+        'Pertanyaan Anda diproses oleh layanan AI pihak ketiga dan disimpan sebagai riwayat chat. Jangan kirim NIK, data rekening, atau data sensitif lain. Jawaban AI bukan diagnosis medis.',
+    'aiChatConsentAccept': 'Saya Mengerti',
     // settle_payment_screen
     'currencyPrefix': 'Rp',
     'paymentErrorGeneric': 'Pembayaran gagal. Silakan coba lagi.',
