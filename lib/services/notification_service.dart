@@ -117,43 +117,54 @@ class NotificationService {
         ? scheduledReminderDateTime
         : now.add(const Duration(seconds: 2));
 
-    const androidDetails = AndroidNotificationDetails(
-      'kedota_appointment_reminders',
-      'Pengingat Janji Temu',
-      channelDescription: 'Pengingat satu jam sebelum janji temu',
-      importance: Importance.max,
-      priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
-    );
-    const notificationDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: DarwinNotificationDetails(),
-    );
+    if (!kIsWeb) {
+      _ensureTimeZones();
+      const androidDetails = AndroidNotificationDetails(
+        'kedota_appointment_reminders',
+        'Pengingat Janji Temu',
+        channelDescription: 'Pengingat satu jam sebelum janji temu',
+        importance: Importance.max,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+      );
+      const notificationDetails = NotificationDetails(
+        android: androidDetails,
+        iOS: DarwinNotificationDetails(),
+      );
 
-    final scheduledDate = tz.TZDateTime.from(reminderDateTime, tz.local);
-    try {
-      await _scheduleReminder(
-        id: _notificationId(appointmentId),
-        title: title,
-        body: body,
-        date: scheduledDate,
-        details: notificationDetails,
-        mode: AndroidScheduleMode.exactAllowWhileIdle,
-        payload: 'appointment:$appointmentId',
-      );
-    } on PlatformException catch (error) {
-      developer.log(
-        'Exact alarm unavailable; using inexact reminder instead: $error',
-      );
-      await _scheduleReminder(
-        id: _notificationId(appointmentId),
-        title: title,
-        body: body,
-        date: scheduledDate,
-        details: notificationDetails,
-        mode: AndroidScheduleMode.inexactAllowWhileIdle,
-        payload: 'appointment:$appointmentId',
-      );
+      final scheduledDate = tz.TZDateTime.from(reminderDateTime, tz.local);
+      try {
+        await _scheduleReminder(
+          id: _notificationId(appointmentId),
+          title: title,
+          body: body,
+          date: scheduledDate,
+          details: notificationDetails,
+          mode: AndroidScheduleMode.exactAllowWhileIdle,
+          payload: 'appointment:$appointmentId',
+        );
+      } on PlatformException catch (error) {
+        developer.log(
+          'Exact alarm unavailable; using inexact reminder instead: $error',
+        );
+        try {
+          await _scheduleReminder(
+            id: _notificationId(appointmentId),
+            title: title,
+            body: body,
+            date: scheduledDate,
+            details: notificationDetails,
+            mode: AndroidScheduleMode.inexactAllowWhileIdle,
+            payload: 'appointment:$appointmentId',
+          );
+        } catch (fallbackError) {
+          developer.log(
+            'Appointment reminder scheduling failed: $fallbackError',
+          );
+        }
+      } catch (error) {
+        developer.log('Appointment reminder scheduling skipped: $error');
+      }
     }
     await _saveReminderEvent(
       appointmentId: appointmentId,
@@ -184,6 +195,7 @@ class NotificationService {
     );
     if (!expirationDateTime.isAfter(DateTime.now())) return;
 
+    _ensureTimeZones();
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
         'kedota_appointment_expired',
@@ -195,17 +207,21 @@ class NotificationService {
       ),
       iOS: DarwinNotificationDetails(),
     );
-    await _flutterLocalNotificationsPlugin.zonedSchedule(
-      _expirationNotificationId(appointmentId),
-      title,
-      body,
-      tz.TZDateTime.from(expirationDateTime, tz.local),
-      details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      payload: 'expired:$appointmentId',
-    );
+    try {
+      await _flutterLocalNotificationsPlugin.zonedSchedule(
+        _expirationNotificationId(appointmentId),
+        title,
+        body,
+        tz.TZDateTime.from(expirationDateTime, tz.local),
+        details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: 'expired:$appointmentId',
+      );
+    } catch (error) {
+      developer.log('Expiration notice scheduling skipped: $error');
+    }
   }
 
   Future<void> _saveReminderEvent({
@@ -216,7 +232,10 @@ class NotificationService {
     required String body,
     required DateTime scheduledFor,
   }) async {
-    final userId = Supabase.instance.client.auth.currentUser?.id;
+    String? userId;
+    try {
+      userId = Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {}
     if (userId == null) return;
     final prefs = await SharedPreferences.getInstance();
     final events = prefs.getStringList('reminder_notifications') ?? [];
@@ -601,6 +620,7 @@ class NotificationService {
     final title = tip['title'] ?? 'Kedota Care';
     final body = tip['body'] ?? '';
 
+    _ensureTimeZones();
     final targetDate = now.add(const Duration(days: 3));
     final scheduledDate = tz.TZDateTime(
       tz.local,

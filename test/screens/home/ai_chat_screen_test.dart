@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kedotaapp/models/chat_message.dart';
 import 'package:kedotaapp/screens/home/ai_chat_screen.dart';
+import 'package:kedotaapp/screens/home/support_info_screens.dart';
 import 'package:kedotaapp/services/ai_chat_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -179,6 +180,57 @@ void main() {
     expect(find.text('Jadwal saya kapan?'), findsOneWidget);
     expect(find.text('Jumat, 20 November pukul 10.00 WIB.'), findsOneWidget);
     expect(find.text('Halo! Ada yang bisa dibantu?'), findsNothing);
+  });
+
+  testWidgets('SupportScreen matches Figma layout and opens Virtual Assistant chat', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SupportScreen(
+          chatService: _FakeAiChatService(const []),
+          skipChatConsent: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dukungan Pelanggan'), findsOneWidget);
+    expect(find.text('Ada pertanyaan atau pengaduan?'), findsOneWidget);
+    expect(find.text('Pertanyaan layanan'), findsOneWidget);
+    expect(find.text('Permintaan akses data'), findsOneWidget);
+    expect(find.text('Jam Operasional'), findsOneWidget);
+    expect(find.text('08:00 - 20:00'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('0816-4546-0939'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Kontak'), findsOneWidget);
+    expect(find.text('0816-4546-0939'), findsOneWidget);
+    expect(find.text('Memiliki pertanyaan lain?'), findsOneWidget);
+    expect(find.text('Mulai Chat'), findsOneWidget);
+
+    await tester.tap(find.text('Mulai Chat'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AiChatScreen), findsOneWidget);
+    if (find.text('Saya Mengerti').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Saya Mengerti'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Kedota Care'), findsOneWidget);
+    expect(find.text('Asisten Virtual'), findsOneWidget);
+    expect(find.text('Ketik Pesan'), findsOneWidget);
   });
 
   group('bookingTargetFor', () {

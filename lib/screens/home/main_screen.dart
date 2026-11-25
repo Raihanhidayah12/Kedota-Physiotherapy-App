@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,20 +8,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../l10n/app_language.dart';
 import '../../services/notification_service.dart';
 import '../../services/supabase_auth_service.dart';
+import '../../widgets/kedota_crown_icon.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
+import 'membership_screen.dart';
 import 'edit_profile_screen.dart';
+import 'reward_screen.dart';
 import 'settings_screen.dart';
 
 /// Shell utama aplikasi dengan bottom navigation.
 class MainScreen extends StatefulWidget {
+  static const int tabHome = 0;
+  static const int tabMembership = 1;
+  static const int tabAppointment = 2;
+  static const int tabReward = 3;
+  static const int tabProfile = 4;
+
   const MainScreen({
     super.key,
-    this.initialIndex = 0,
+    this.initialIndex = tabHome,
     this.initialHistoryFilter = 0,
   });
 
-  /// 0 = Beranda, 1 = Janji Temu, 2 = Profil
+  /// 0 = Beranda, 1 = Membership, 2 = Janji Temu, 3 = Reward, 4 = Profil
   final int initialIndex;
   final int initialHistoryFilter;
 
@@ -36,7 +46,10 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _currentIndex = widget.initialIndex.clamp(
+      MainScreen.tabHome,
+      MainScreen.tabProfile,
+    );
     appLanguageNotifier.addListener(_handleLanguageChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestNotificationPermission();
@@ -313,7 +326,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   Future<void> _requestNotificationPermission() async {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('notification_permission_prompted') ?? false) return;
     await Permission.notification.request();
@@ -323,10 +336,24 @@ class _MainScreenState extends State<MainScreen> {
   static const _teal = Color(0xFF00A79D);
   static const _grey = Color(0xFFB0BEC5);
 
-  List<({IconData icon, String labelKey})> get _tabs => [
-    (icon: Icons.home_rounded, labelKey: 'tabBeranda'),
-    (icon: Icons.event_note_rounded, labelKey: 'tabJanjiTemu'),
-    (icon: Icons.person_rounded, labelKey: 'tabProfil'),
+  List<({IconData? icon, bool useCrown, String labelKey})> get _tabs => const [
+    (icon: Icons.home_rounded, useCrown: false, labelKey: 'tabBeranda'),
+    (icon: null, useCrown: true, labelKey: 'tabMembership'),
+    (
+      icon: Icons.edit_calendar_rounded,
+      useCrown: false,
+      labelKey: 'tabJanjiTemu',
+    ),
+    (
+      icon: Icons.workspace_premium_rounded,
+      useCrown: false,
+      labelKey: 'tabReward',
+    ),
+    (
+      icon: Icons.account_circle_rounded,
+      useCrown: false,
+      labelKey: 'tabProfil',
+    ),
   ];
 
   @override
@@ -482,8 +509,12 @@ class _MainScreenState extends State<MainScreen> {
 
   Widget _buildCurrentTab() {
     final child = switch (_currentIndex) {
-      0 => const HomeBody(),
-      1 => HistoryBody(initialFilterIndex: widget.initialHistoryFilter),
+      MainScreen.tabHome => const HomeBody(),
+      MainScreen.tabMembership => const MembershipBody(),
+      MainScreen.tabAppointment => HistoryBody(
+        initialFilterIndex: widget.initialHistoryFilter,
+      ),
+      MainScreen.tabReward => const RewardBody(),
       _ => const SettingsBody(),
     };
     return _AnimatedTab(key: ValueKey(_currentIndex), child: child);
@@ -496,7 +527,7 @@ class _MainScreenState extends State<MainScreen> {
     return SizedBox(
       height: navHeight + (bottomPad > 0 ? bottomPad : 12),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad > 0 ? bottomPad : 12),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad > 0 ? bottomPad : 12),
         child: Container(
           height: navHeight,
           decoration: BoxDecoration(
@@ -510,49 +541,61 @@ class _MainScreenState extends State<MainScreen> {
               ),
             ],
           ),
-          child: Row(
-            children: List.generate(_tabs.length, (i) {
-              final tab = _tabs[i];
-              final active = i == _currentIndex;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() => _currentIndex = i),
-                  behavior: HitTestBehavior.opaque,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Indicator garis teal di atas saat aktif
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeOutCubic,
-                        height: 3,
-                        width: active ? 28 : 0,
-                        margin: const EdgeInsets.only(bottom: 6),
-                        decoration: BoxDecoration(
-                          color: _teal,
-                          borderRadius: BorderRadius.circular(2),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: List.generate(_tabs.length, (i) {
+                final tab = _tabs[i];
+                final active = i == _currentIndex;
+                final color = active ? _teal : _grey;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _currentIndex = i),
+                    behavior: HitTestBehavior.opaque,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        // Indicator garis teal di atas saat aktif
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 250),
+                          curve: Curves.easeOutCubic,
+                          height: 3,
+                          width: active ? 28 : 0,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: _teal,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
-                      ),
-                      Icon(tab.icon, size: 22, color: active ? _teal : _grey),
-                      const SizedBox(height: 3),
-                      Text(
-                        t(context, tab.labelKey),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: active
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: active ? _teal : _grey,
+                        if (tab.useCrown)
+                          KedotaCrownIcon(color: color, size: 22)
+                        else
+                          Icon(tab.icon, size: 22, color: color),
+                        const SizedBox(height: 3),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              t(context, tab.labelKey),
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: active
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: color,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              }),
+            ),
           ),
         ),
       ),

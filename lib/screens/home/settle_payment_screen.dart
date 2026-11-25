@@ -386,7 +386,11 @@ class _SettlePaymentScreenState extends State<SettlePaymentScreen>
       if (_successCountdown <= 1) {
         timer.cancel();
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const MainScreen(initialIndex: 1)),
+          MaterialPageRoute(
+            builder: (_) => const MainScreen(
+              initialIndex: MainScreen.tabAppointment,
+            ),
+          ),
           (route) => false,
         );
         return;

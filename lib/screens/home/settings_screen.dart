@@ -10,6 +10,7 @@ import '../../services/app_lock_service.dart';
 import '../../services/screen_security_service.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../utils/app_snackbar.dart';
+import '../../widgets/staggered_reveal.dart';
 import 'change_pin_screen.dart';
 import 'edit_profile_screen.dart';
 import 'notification_preferences_screen.dart';
@@ -630,37 +631,33 @@ class _SettingsBodyState extends State<SettingsBody>
                     _buildItem(
                       icon: Icons.help_outline_rounded,
                       label: t(context, 'menuFaq'),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const FaqScreen()),
-                      ),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push(buildSmoothRoute(const FaqScreen())),
                     ),
                     _buildDivider(),
                     _buildItem(
                       icon: Icons.article_outlined,
                       label: t(context, 'menuTerms'),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const TermsScreen()),
-                      ),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push(buildSmoothRoute(const TermsScreen())),
                     ),
                     _buildDivider(),
                     _buildItem(
                       icon: Icons.info_outline_rounded,
                       label: t(context, 'menuPrivacy'),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const PrivacyScreen(),
-                        ),
-                      ),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push(buildSmoothRoute(const PrivacyScreen())),
                     ),
                     _buildDivider(),
                     _buildItem(
                       icon: Icons.headset_mic_outlined,
                       label: t(context, 'menuCS'),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const SupportScreen(),
-                        ),
-                      ),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).push(buildSmoothRoute(const SupportScreen())),
                     ),
                   ]),
                   const SizedBox(height: 24),

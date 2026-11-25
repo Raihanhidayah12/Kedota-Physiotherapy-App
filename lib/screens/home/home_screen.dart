@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../l10n/app_language.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/reward_service.dart';
 import 'notification_screen.dart';
 import 'main_screen.dart';
 import 'appointment_detail_screen.dart';
@@ -533,7 +534,7 @@ class _HomeBodyState extends State<HomeBody>
                             onAction: () => Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => const MainScreen(
-                                  initialIndex: 1,
+                                  initialIndex: MainScreen.tabAppointment,
                                   initialHistoryFilter: 1,
                                 ),
                               ),
@@ -1498,6 +1499,12 @@ class _HomeBodyState extends State<HomeBody>
       );
       if (mounted) {
         _syncDailyTaskReminder();
+      }
+      if (user != null) {
+        await const RewardService().syncDailyTaskPoints(
+          taskIndex: index,
+          completed: _completedTasks.contains(index),
+        );
       }
     } catch (e) {
       debugPrint('Error toggling task: $e');

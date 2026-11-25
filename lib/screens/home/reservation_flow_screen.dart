@@ -18,12 +18,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_language.dart';
-import '../../services/supabase_auth_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/reward_service.dart';
+import '../../services/supabase_auth_service.dart';
 import '../../utils/app_snackbar.dart';
 import '../../utils/phone_validator.dart';
 import '../../widgets/custom_bottom_sheet.dart';
 import '../../widgets/custom_date_picker.dart';
+import '../../widgets/payment_methods_picker.dart';
+import '../../widgets/staggered_reveal.dart';
+import '../../widgets/voucher_ticket_card.dart';
 import 'main_screen.dart';
 
 const _teal = Color(0xFF00A79D);
@@ -143,6 +147,10 @@ class ReservationFlowScreen extends StatefulWidget {
   final String? initialAddress;
   final String? initialComplaint;
   final int? initialSessionCount;
+  final RewardVoucher? initialVoucher;
+  final RewardService rewardService;
+  @visibleForTesting
+  final int? initialStepOverride;
 
   const ReservationFlowScreen({
     super.key,
@@ -155,7 +163,41 @@ class ReservationFlowScreen extends StatefulWidget {
     this.initialAddress,
     this.initialComplaint,
     this.initialSessionCount,
+    this.initialVoucher,
+    this.rewardService = const RewardService(),
+    this.initialStepOverride,
   });
+
+  static int? _compatibleSessionCount(RewardVoucher voucher) {
+    if (voucher.maxTherapyCount == 1) return 1;
+    if (voucher.minTherapyCount > 1) {
+      for (final sessions in const [1, 3, 6, 9]) {
+        if (sessions >= voucher.minTherapyCount) return sessions;
+      }
+      return voucher.minTherapyCount;
+    }
+    return null;
+  }
+
+  /// Creates a booking flow pre-configured with session and service defaults
+  /// compatible with [voucher] so tapping "Pakai" applies the discount cleanly.
+  factory ReservationFlowScreen.fromVoucher(
+    RewardVoucher voucher, {
+    Key? key,
+    RewardService rewardService = const RewardService(),
+    int? initialStepOverride,
+  }) {
+    final isShipping = voucher.category == 'shipping';
+    return ReservationFlowScreen(
+      key: key,
+      initialVoucher: voucher,
+      initialSessionCount: _compatibleSessionCount(voucher),
+      initialServiceType: isShipping ? 'Home Care' : null,
+      initialClinic: isShipping ? 'Home Care Malang' : null,
+      rewardService: rewardService,
+      initialStepOverride: initialStepOverride,
+    );
+  }
 
   @override
   State<ReservationFlowScreen> createState() => _ReservationFlowScreenState();
@@ -198,6 +240,11 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   int? _sessionCount;
   bool _therapistAvailability = false;
   bool _clinicPromoEligible = false;
+  RewardVoucher? _selectedVoucher;
+  List<RewardVoucher> _availableVouchers = [];
+  String? _appliedReferralCode;
+  int _referralDiscountPercent = 0;
+  int _referralMaxDiscount = 0;
   String? _expandedPaymentTutorial;
   Timer? _successTimer;
   Timer? _geocodeDebounce;
@@ -268,6 +315,11 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   @override
   void initState() {
     super.initState();
+    _selectedVoucher = widget.initialVoucher;
+    _applyRescheduleData();
+    if (widget.initialStepOverride != null) {
+      _step = widget.initialStepOverride!.clamp(0, 3);
+    }
     _successAnimationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 850),
@@ -453,22 +505,47 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       if (profileGender == 'male' || profileGender == 'female') {
         _gender = profileGender!;
       }
-      if (!_isReschedule) {
-        await _restoreDraft();
-        // A booking opened from the AI chat is a new request: its details must
-        // win over an older draft, and it starts from the first step.
-        if (_hasChatPrefill) {
-          _applyRescheduleData();
-          _step = 0;
-        }
-      }
     } catch (error) {
       debugPrint('Reservation profile load failed: $error');
-    } finally {
-      if (mounted) {
-        setState(() => _loading = false);
-        _stageEntranceController.forward(from: 0);
+    }
+    if (!_isReschedule) {
+      await _restoreDraft();
+      // A booking opened from AI chat or with explicit voucher/session prefill
+      // must keep its compatible defaults over older drafts and start at step 0.
+      if (_hasChatPrefill ||
+          widget.initialVoucher != null ||
+          widget.initialSessionCount != null) {
+        _applyRescheduleData();
+        _step = 0;
       }
+    } else {
+      _applyRescheduleData();
+    }
+    if (widget.initialStepOverride != null) {
+      _step = widget.initialStepOverride!.clamp(0, 3);
+    }
+    await _loadAvailableVouchers();
+    if (mounted) {
+      setState(() {
+        if (widget.initialStepOverride != null) {
+          _step = widget.initialStepOverride!.clamp(0, 3);
+        }
+        _loading = false;
+      });
+      _stageEntranceController.forward(from: 0);
+    }
+  }
+
+  Future<void> _loadAvailableVouchers() async {
+    try {
+      final summary = await widget.rewardService.fetchSummary();
+      final usable = summary.ownedVouchers
+          .where((v) => v.category == 'therapy' || v.category == 'shipping')
+          .toList();
+      if (!mounted) return;
+      setState(() => _availableVouchers = usable);
+    } catch (error) {
+      debugPrint('Reservation voucher load skipped: $error');
     }
   }
 
@@ -557,7 +634,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   static const _kDraftKey = 'appointment_draft_v1';
 
   Future<void> _saveDraft() async {
-    if (_isReschedule || _step == 6) return;
+    if (_isReschedule || _step >= 5) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final draft = {
@@ -672,7 +749,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       }
       if (data['step'] != null) {
         final savedStep = data['step'] as int;
-        _step = savedStep.clamp(0, 4);
+        _step = savedStep.clamp(0, 3);
       }
     } catch (e) {
       debugPrint('Error restoring appointment draft: $e');
@@ -681,7 +758,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
 
   @override
   void dispose() {
-    if (!_isReschedule && _step < 6) {
+    if (!_isReschedule && _step < 5) {
       _saveDraft();
     }
     _successTimer?.cancel();
@@ -737,10 +814,6 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       _showMessage(t(context, 'reservationAvailabilityRequired'));
       return;
     }
-    if (_step == 3 && _sessionCount == null) {
-      _showMessage(t(context, 'reservationChooseSession'));
-      return;
-    }
     if (_step == 2) {
       final slotAvailable = await _isAppointmentTimeAvailable(
         _appointmentDate!,
@@ -753,14 +826,18 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
         return;
       }
     }
-    if (_step == 4) {
+    if (_step == 3) {
+      if (_sessionCount == null) {
+        _showMessage(t(context, 'reservationChooseSession'));
+        return;
+      }
       if (_paymentDeadlineUtc == null) _startPaymentDeadline();
-      setState(() => _step++);
+      setState(() => _step = 4);
       _saveDraft();
       _stageEntranceController.forward(from: 0);
       return;
     }
-    if (_step == 5) {
+    if (_step == 4) {
       if (_isPaymentDeadlineExpired) return;
       if (_paymentMethod == 'card' &&
           !(_formKey.currentState?.validate() ?? false)) {
@@ -799,7 +876,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     _paymentDeadlineTimer?.cancel();
     setState(() {
       _paymentDeadlineUtc = null;
-      _step = 4;
+      _step = 3;
     });
     _stageEntranceController.forward(from: 0);
   }
@@ -866,11 +943,8 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
         'discount_amount': _discountAmount,
         'total_amount': _totalPrice,
         'amount_due': _amountDue,
-        'discount_code': _clinicPromoEligible && _serviceType == _clinicService
-            ? 'NEWCLINIC10'
-            : null,
-        'discount_percent':
-            _clinicPromoEligible && _serviceType == _clinicService ? 10 : 0,
+        'discount_code': _appliedDiscountCode,
+        'discount_percent': _appliedDiscountPercent,
       };
 
       // Allow the demo payment flow to work while older Supabase schemas
@@ -904,45 +978,69 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
           if (attempt == 19) rethrow;
         }
       }
-      if (appointmentId != null) {
-        await NotificationService().scheduleAppointmentReminder(
-          appointmentId: appointmentId,
-          date: payload['appointment_date'].toString(),
-          time: payload['appointment_time'].toString(),
-          title: reminderTitle,
-          body: reminderBody,
-        );
-        await NotificationService().scheduleExpirationNotice(
-          appointmentId: appointmentId,
-          date: payload['appointment_date'].toString(),
-          time: payload['appointment_time'].toString(),
-          title: expiredTitle,
-          body: expiredBody,
-        );
-        if (_paymentPlan == 'deposit') {
-          await NotificationService().showNotification(
-            id: DateTime.now().millisecondsSinceEpoch.remainder(2147483647),
-            title: pendingPaymentTitle,
-            body: pendingPaymentBody,
-            payload: 'deposit:$appointmentId',
-          );
+      if (appointmentId != null &&
+          _selectedVoucherDiscount > 0 &&
+          _selectedVoucher?.userVoucherId != null) {
+        try {
+          final consumed = await widget.rewardService
+              .consumeVoucherForAppointment(
+                userVoucherId: _selectedVoucher!.userVoucherId!,
+                appointmentId: appointmentId,
+              );
+          if (!consumed) {
+            debugPrint(
+              'Voucher consume returned false for ${_selectedVoucher!.code}',
+            );
+          }
+        } catch (voucherError) {
+          debugPrint('Voucher consume skipped: $voucherError');
         }
       }
+      try {
+        if (appointmentId != null) {
+          await NotificationService().scheduleAppointmentReminder(
+            appointmentId: appointmentId,
+            date: payload['appointment_date'].toString(),
+            time: payload['appointment_time'].toString(),
+            title: reminderTitle,
+            body: reminderBody,
+          );
+          await NotificationService().scheduleExpirationNotice(
+            appointmentId: appointmentId,
+            date: payload['appointment_date'].toString(),
+            time: payload['appointment_time'].toString(),
+            title: expiredTitle,
+            body: expiredBody,
+          );
+          if (_paymentPlan == 'deposit') {
+            await NotificationService().showNotification(
+              id: DateTime.now().millisecondsSinceEpoch.remainder(2147483647),
+              title: pendingPaymentTitle,
+              body: pendingPaymentBody,
+              payload: 'deposit:$appointmentId',
+            );
+          }
+        }
+        if (mounted) {
+          await NotificationService().showNotification(
+            id: DateTime.now().millisecondsSinceEpoch.remainder(2147483647),
+            title: t(context, 'notificationReservationTitle'),
+            body: t(context, 'notificationReservationBody')
+                .replaceFirst(
+                  '{service}',
+                  _serviceType == _clinicService
+                      ? t(context, 'klinik')
+                      : t(context, 'homeCare'),
+                )
+                .replaceFirst('{date}', _formatDate(_appointmentDate!))
+                .replaceFirst('{time}', _formatTime(_appointmentTime!)),
+            payload: appointmentId == null ? null : 'appointment:$appointmentId',
+          );
+        }
+      } catch (notifError) {
+        debugPrint('Reservation notification scheduling skipped: $notifError');
+      }
       if (mounted) {
-        await NotificationService().showNotification(
-          id: DateTime.now().millisecondsSinceEpoch.remainder(2147483647),
-          title: t(context, 'notificationReservationTitle'),
-          body: t(context, 'notificationReservationBody')
-              .replaceFirst(
-                '{service}',
-                _serviceType == _clinicService
-                    ? t(context, 'klinik')
-                    : t(context, 'homeCare'),
-              )
-              .replaceFirst('{date}', _formatDate(_appointmentDate!))
-              .replaceFirst('{time}', _formatTime(_appointmentTime!)),
-          payload: appointmentId == null ? null : 'appointment:$appointmentId',
-        );
         if (_paymentMethod == 'card') {
           _cardNameController.clear();
           _cardNumberController.clear();
@@ -950,7 +1048,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
           _cardCvvController.clear();
         }
         await _clearDraft();
-        setState(() => _step = 6);
+        setState(() => _step = 5);
         _startSuccessRedirect();
       }
     } catch (error) {
@@ -1023,14 +1121,18 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
             'appointment_time': _formatTime(_appointmentTime!),
           })
           .eq('id', appointmentId);
-      await NotificationService().cancelAppointmentReminder(appointmentId);
-      await NotificationService().scheduleAppointmentReminder(
-        appointmentId: appointmentId,
-        date: _appointmentDate!.toIso8601String().substring(0, 10),
-        time: _formatTime(_appointmentTime!),
-        title: reminderTitle,
-        body: reminderBody,
-      );
+      try {
+        await NotificationService().cancelAppointmentReminder(appointmentId);
+        await NotificationService().scheduleAppointmentReminder(
+          appointmentId: appointmentId,
+          date: _appointmentDate!.toIso8601String().substring(0, 10),
+          time: _formatTime(_appointmentTime!),
+          title: reminderTitle,
+          body: reminderBody,
+        );
+      } catch (notifError) {
+        debugPrint('Reschedule notification scheduling skipped: $notifError');
+      }
       if (mounted) {
         Navigator.of(context).pop({
           'appointment_date': _appointmentDate!.toIso8601String().substring(
@@ -1059,10 +1161,64 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   int get _travelFee =>
       _serviceType == _homeCareService ? _homeCareTravelFee : 0;
 
-  int get _discountAmount =>
-      _clinicPromoEligible && _serviceType == _clinicService
+  int get _selectedVoucherDiscount {
+    final voucher = _selectedVoucher;
+    if (voucher == null) return 0;
+    return RewardService.computeVoucherDiscount(
+      voucher: voucher,
+      basePrice: _basePrice,
+      travelFee: _travelFee,
+      sessionCount: _sessionCount ?? 0,
+      isHomeCare: _serviceType == _homeCareService,
+    );
+  }
+
+  int get _referralDiscountAmount {
+    if (_selectedVoucherDiscount > 0 ||
+        _appliedReferralCode == null ||
+        _referralDiscountPercent <= 0 ||
+        _basePrice <= 0) {
+      return 0;
+    }
+    final raw = (_basePrice * _referralDiscountPercent) ~/ 100;
+    return _referralMaxDiscount > 0 ? raw.clamp(0, _referralMaxDiscount) : raw;
+  }
+
+  int get _newClinicPromoDiscount =>
+      _selectedVoucherDiscount == 0 &&
+          _referralDiscountAmount == 0 &&
+          _clinicPromoEligible &&
+          _serviceType == _clinicService
       ? (_basePrice * 10 ~/ 100)
       : 0;
+
+  int get _discountAmount {
+    if (_selectedVoucherDiscount > 0) return _selectedVoucherDiscount;
+    if (_referralDiscountAmount > 0) return _referralDiscountAmount;
+    return _newClinicPromoDiscount;
+  }
+
+  String? get _appliedDiscountCode {
+    if (_selectedVoucherDiscount > 0 && _selectedVoucher != null) {
+      return _selectedVoucher!.code;
+    }
+    if (_referralDiscountAmount > 0 && _appliedReferralCode != null) {
+      return _appliedReferralCode;
+    }
+    if (_newClinicPromoDiscount > 0) return 'NEWCLINIC10';
+    return null;
+  }
+
+  int get _appliedDiscountPercent {
+    if (_selectedVoucherDiscount > 0 && _selectedVoucher != null) {
+      return _selectedVoucher!.discountPercent;
+    }
+    if (_referralDiscountAmount > 0 && _appliedReferralCode != null) {
+      return _referralDiscountPercent;
+    }
+    if (_newClinicPromoDiscount > 0) return 10;
+    return 0;
+  }
 
   int get _totalPrice => _basePrice + _travelFee - _discountAmount;
 
@@ -1943,14 +2099,14 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   @override
   Widget build(BuildContext context) {
     return PopScope<Object?>(
-      canPop: _step == 0 || _step == 6,
+      canPop: _step == 0 || _step == 5,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         _back();
       },
       child: Scaffold(
         backgroundColor: _background,
-        appBar: _step == 6
+        appBar: _step == 5
             ? null
             : AppBar(
                 backgroundColor: _background,
@@ -1970,7 +2126,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
               ),
         body: _loading
             ? const Center(child: CircularProgressIndicator(color: _teal))
-            : _step == 6
+            : _step == 5
             ? SafeArea(child: _buildSuccess())
             : Form(
                 key: _formKey,
@@ -2026,14 +2182,14 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          children: List.generate(5, (index) {
+          children: List.generate(4, (index) {
             return Expanded(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 250),
                 height: 4,
-                margin: EdgeInsets.only(right: index == 4 ? 0 : 6),
+                margin: EdgeInsets.only(right: index == 3 ? 0 : 6),
                 decoration: BoxDecoration(
-                  color: index <= _step.clamp(0, 4)
+                  color: index <= _step.clamp(0, 3)
                       ? _teal
                       : const Color(0xFFE1E9E8),
                   borderRadius: BorderRadius.circular(4),
@@ -2046,17 +2202,6 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     ),
   );
 
-  String get _stepTitle => switch (_step) {
-    0 => t(context, 'reservationForWho'),
-    1 => t(context, 'reservationStagePatient'),
-    2 => t(context, 'reservationStageSchedule'),
-    3 => t(context, 'reservationStageSession'),
-    4 => t(context, 'reservationStagePayment'),
-    5 => t(context, 'reservationPayNow'),
-    6 => t(context, 'reservationSuccess'),
-    _ => t(context, 'reservationStagePayment'),
-  };
-
   Widget _buildStep() {
     switch (_step) {
       case 0:
@@ -2066,13 +2211,11 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       case 2:
         return _buildScheduleStep();
       case 3:
-        return _buildSessionStep();
+        return _buildSessionAndPaymentStep();
       case 4:
-        return _buildPaymentStep();
-      case 5:
         return _buildPaymentDetailStep();
       default:
-        return _buildPaymentStep();
+        return _buildSessionAndPaymentStep();
     }
   }
 
@@ -2843,8 +2986,8 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     ],
   );
 
-  Widget _buildSessionStep() => _flatSection(
-    t(context, 'reservationChooseSession'),
+  Widget _buildSessionAndPaymentStep() => _flatSection(
+    t(context, 'reservationSessionAndPaymentTitle'),
     Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2880,6 +3023,10 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
           ],
         ),
         const SizedBox(height: 16),
+        _fieldLabel(t(context, 'reservationVoucherReferralLabel')),
+        const SizedBox(height: 6),
+        _buildVoucherReferralField(),
+        const SizedBox(height: 18),
         _buildCompactOrderSummary(),
         const SizedBox(height: 12),
         Text(
@@ -2889,6 +3036,22 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          t(context, 'membershipPaymentTitle'),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: _ink,
+          ),
+        ),
+        const SizedBox(height: 10),
+        InlinePaymentMethodSelector(
+          selectedMethod: _paymentMethod,
+          qrisAmountLabel: _formatRupiah(_amountDue),
+          onSelectQris: () => setState(() => _paymentMethod = 'qris'),
+          onOpenOtherMethods: _openOtherPaymentMethods,
         ),
       ],
     ),
@@ -2982,8 +3145,10 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       _compactOrderInfo(
         t(context, 'reservationOrderService'),
         _serviceType == _homeCareService
-            ? t(context, 'homeCare')
-            : t(context, 'klinik'),
+            ? (_addressController.text.trim().isNotEmpty
+                  ? '${t(context, 'homeCare')} (${_addressController.text.trim()})'
+                  : t(context, 'homeCare'))
+            : (_clinic.isNotEmpty ? '${t(context, 'klinik')} ($_clinic)' : t(context, 'klinik')),
       ),
       _compactOrderInfo(
         t(context, 'reservationOrderSessionCount'),
@@ -3019,8 +3184,12 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       ),
       _compactSummaryLine(
         t(context, 'reservationOrderDiscount'),
-        _discountAmount == 0 ? '--' : '- ${_formatRupiah(_discountAmount)}',
-        valuePrice: _formatRupiah(0),
+        _appliedDiscountCode == null
+            ? '--'
+            : '$_appliedDiscountCode (-$_appliedDiscountPercent%)',
+        valuePrice: _discountAmount == 0
+            ? _formatRupiah(0)
+            : '- ${_formatRupiah(_discountAmount)}',
       ),
       _compactSummaryLine(
         t(context, 'reservationAmountDue'),
@@ -3038,15 +3207,16 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   Widget _compactOrderInfo(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),
     child: Row(
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: const TextStyle(fontSize: 12, color: _muted, fontWeight: FontWeight.w500)),
         const SizedBox(width: 6),
         const Text(':', style: TextStyle(fontSize: 12, color: _muted, fontWeight: FontWeight.w500)),
         const SizedBox(width: 6),
-        Flexible(
+        Expanded(
           child: Text(
             value.isEmpty ? '-' : value,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, color: _ink, fontWeight: FontWeight.w500),
           ),
@@ -3068,13 +3238,39 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
           Expanded(
             child: Row(
               children: [
-                Text(label, style: const TextStyle(fontSize: 12, color: _muted, fontWeight: FontWeight.w500)),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: _muted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
                 const SizedBox(width: 6),
-                Text(value, style: const TextStyle(fontSize: 12, color: _muted, fontWeight: FontWeight.w500)),
+                Flexible(
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: _muted,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          Text(valuePrice, style: const TextStyle(fontSize: 12, color: _ink, fontWeight: FontWeight.w500)),
+          const SizedBox(width: 8),
+          Text(
+            valuePrice,
+            style: const TextStyle(
+              fontSize: 12,
+              color: _ink,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ] else ...[
           Expanded(
             child: Text(
@@ -3082,6 +3278,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
               style: const TextStyle(fontSize: 12, color: _muted, fontWeight: FontWeight.w500),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             value,
             style: TextStyle(
@@ -3100,11 +3297,36 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(
           children: [
-            Text(label, style: const TextStyle(fontSize: 12, color: _muted, fontWeight: FontWeight.w500)),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: _muted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
             const SizedBox(width: 6),
-            Text(': $plan', style: const TextStyle(fontSize: 12, color: _ink, fontWeight: FontWeight.w500)),
-            const Spacer(),
-            Text(price, style: const TextStyle(fontSize: 12, color: _ink, fontWeight: FontWeight.w500)),
+            Expanded(
+              child: Text(
+                ': $plan',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: _ink,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              price,
+              style: const TextStyle(
+                fontSize: 12,
+                color: _ink,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ],
         ),
       );
@@ -3231,10 +3453,10 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
               ? t(context, 'homeCare')
               : t(context, 'klinik'),
         ),
-        if (_clinicPromoEligible && _serviceType == _clinicService)
+        if (_appliedDiscountPercent > 0)
           _summaryLine(
             t(context, 'reservationDiscount'),
-            '-10%',
+            '- $_appliedDiscountPercent%',
             color: _tealDark,
           ),
         _summaryLine(t(context, 'reservationDate'), '$date, $time'),
@@ -3325,118 +3547,158 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     'assets/payment/American_Express_Logo logo.png',
   ];
 
-  Widget _buildPaymentStep() => _flatSection(
-    t(context, 'reservationChoosePayment'),
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          t(context, 'reservationPaymentAvailable'),
-          style: const TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w500),
+  Future<void> _openOtherPaymentMethods() async {
+    final result = await Navigator.of(context).push<String>(
+      buildSmoothRoute<String>(
+        OtherPaymentMethodsPickerScreen(
+          initialMethod: _paymentMethod,
+          footerPrimaryText: t(
+            context,
+            'reservationInlineTotalCost',
+          ).replaceFirst('{price}', _formatRupiah(_amountDue)),
+          footerSecondaryText: t(context, 'reservationTaxAdminDisclaimer'),
+          actionButtonText: t(context, 'reservationPayNow'),
+          onConfirmAction: (screenCtx, method) async {
+            Navigator.of(screenCtx).pop('confirm:$method');
+          },
         ),
-        const SizedBox(height: 18),
-        // ── QRIS & E-Wallet ─────────────────────────────────────────────
-        _paymentSectionLabel(t(context, 'paymentGroupQrisEwallet')),
-        const SizedBox(height: 8),
-        _paymentOption('qris', t(context, 'reservationPaymentQris')),
-        _paymentOption('ovo', 'OVO'),
-        _paymentOption('gopay', 'GoPay'),
-        _paymentOption('shopeepay', 'ShopeePay'),
-        const SizedBox(height: 10),
-        // ── Transfer Bank ────────────────────────────────────────────────
-        _paymentSectionLabel(t(context, 'paymentGroupBank')),
-        const SizedBox(height: 8),
-        _paymentOption('bca', 'BCA'),
-        _paymentOption('bni', 'BNI'),
-        _paymentOption('bri', 'BRI'),
-        _paymentOption('permata', 'Permata'),
-        _paymentOption('mandiri', 'Mandiri'),
-        const SizedBox(height: 10),
-        // ── Kartu Kredit / Debit ─────────────────────────────────────────
-        _paymentSectionLabel(t(context, 'paymentGroupCard')),
-        const SizedBox(height: 8),
-        _paymentOptionCard(),
-      ],
-    ),
-  );
-
-  Widget _paymentSectionLabel(String label) => Padding(
-    padding: const EdgeInsets.only(bottom: 2),
-    child: Text(
-      label,
-      style: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: _muted,
-        letterSpacing: 0.3,
       ),
-    ),
-  );
+    );
+    if (result == null || !mounted) return;
+    if (result.startsWith('confirm:')) {
+      final chosenMethod = result.substring('confirm:'.length);
+      setState(() => _paymentMethod = chosenMethod);
+      await _next();
+      return;
+    }
+    setState(() => _paymentMethod = result);
+  }
 
-  Widget _paymentOption(String value, String label) {
-    final selected = _paymentMethod == value;
-    final logoPath = _paymentLogos[value];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+  String _voucherRuleLabel(RewardVoucher v) {
+    if (v.category == 'shipping' && _serviceType != _homeCareService) {
+      return t(context, 'reservationHomeCareOnly');
+    }
+    if (v.maxTherapyCount != null &&
+        (_sessionCount ?? 0) > v.maxTherapyCount!) {
+      return t(context, 'rewardMaxTherapy').replaceFirst(
+        '{count}',
+        '${v.maxTherapyCount}',
+      );
+    }
+    return t(context, 'rewardMinTherapy').replaceFirst(
+      '{count}',
+      '${v.minTherapyCount}',
+    );
+  }
+
+  Widget _buildVoucherReferralField() {
+    final selected = _selectedVoucher;
+    final hasVoucher = selected != null;
+    final hasReferral = _appliedReferralCode != null;
+    final discount = _discountAmount;
+
+    String displayText = t(context, 'reservationVoucherReferralHint');
+    bool isApplied = false;
+    bool isIneligible = false;
+
+    if (hasVoucher) {
+      if (_selectedVoucherDiscount > 0) {
+        displayText = t(context, 'reservationVoucherApplied')
+            .replaceFirst('{code}', selected.code)
+            .replaceFirst('{pct}', '${selected.discountPercent}');
+        isApplied = true;
+      } else {
+        displayText = t(
+          context,
+          'reservationVoucherIneligible',
+        ).replaceFirst('{rule}', _voucherRuleLabel(selected));
+        isIneligible = true;
+      }
+    } else if (hasReferral) {
+      displayText = t(context, 'reservationReferralApplied')
+          .replaceFirst('{code}', _appliedReferralCode!)
+          .replaceFirst('{pct}', '$_referralDiscountPercent');
+      isApplied = _referralDiscountAmount > 0;
+    }
+
+    return TactilePressScale(
       child: InkWell(
-        onTap: () {
-          setState(() => _paymentMethod = value);
-          if (_paymentDeadlineUtc == null || _isPaymentDeadlineExpired) {
-            _startPaymentDeadline();
-          }
-        },
+        onTap: _showVoucherReferralDialog,
         borderRadius: BorderRadius.circular(14),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFFDDF5F2) : Colors.white,
+            color: isApplied && discount > 0
+                ? const Color(0xFFDDF5F2)
+                : Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? _teal : const Color(0xFFE6ECEB),
-              width: selected ? 1.4 : 1,
+              color: isApplied && discount > 0
+                  ? _teal
+                  : (isIneligible
+                        ? const Color(0xFFE07A5F)
+                        : const Color(0xFFE6ECEB)),
+              width: isApplied && discount > 0 ? 1.4 : 1,
             ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x10000000),
+                blurRadius: 8,
+                offset: Offset(0, 3),
+              ),
+            ],
           ),
           child: Row(
             children: [
-              SizedBox(
-                width: 48,
-                height: 26,
-                child: logoPath != null
-                    ? Image.asset(
-                        logoPath,
-                        fit: BoxFit.contain,
-                        errorBuilder: (ctx, err, _) => Icon(
-                          Icons.payments_outlined,
-                          color: selected ? _tealDark : _muted,
-                          size: 22,
-                        ),
-                      )
-                    : Icon(
-                        Icons.payments_outlined,
-                        color: selected ? _tealDark : _muted,
-                        size: 22,
-                      ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  label,
+                  displayText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: selected ? _tealDark : _ink,
+                    fontSize: 12.5,
+                    fontWeight: (isApplied || isIneligible)
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: isApplied
+                        ? _tealDark
+                        : (isIneligible ? const Color(0xFFC65353) : _muted),
                   ),
                 ),
               ),
-              Text(
-                _formatRupiah(_amountDue),
-                style: TextStyle(
-                  color: selected ? _tealDark : _ink,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+              if (hasVoucher || hasReferral) ...[
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () => setState(() {
+                    _selectedVoucher = null;
+                    _appliedReferralCode = null;
+                    _referralDiscountPercent = 0;
+                    _referralMaxDiscount = 0;
+                  }),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      t(context, 'reservationClearVoucher'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _tealDark,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+              ] else
+                const Icon(
+                  Icons.confirmation_number_outlined,
+                  size: 18,
+                  color: _teal,
+                ),
             ],
           ),
         ),
@@ -3444,67 +3706,56 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     );
   }
 
-  Widget _paymentOptionCard() {
-    final selected = _paymentMethod == 'card';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: () {
-          setState(() => _paymentMethod = 'card');
-          if (_paymentDeadlineUtc == null || _isPaymentDeadlineExpired) {
-            _startPaymentDeadline();
-          }
+  Future<void> _showVoucherReferralDialog() async {
+    final candidates = _availableVouchers.isNotEmpty
+        ? _availableVouchers
+        : (_selectedVoucher != null ? [_selectedVoucher!] : <RewardVoucher>[]);
+
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss',
+      barrierColor: const Color(0x880E2C2F),
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (ctx, _, _) => _VoucherReferralDialog(
+        candidates: candidates,
+        selectedVoucher: _selectedVoucher,
+        rewardService: widget.rewardService,
+        sessionCount: _sessionCount ?? 0,
+        basePrice: _basePrice,
+        travelFee: _travelFee,
+        isHomeCare: _serviceType == _homeCareService,
+        ruleLabelBuilder: _voucherRuleLabel,
+        onSelectVoucher: (voucher) {
+          setState(() {
+            _selectedVoucher = voucher;
+            _appliedReferralCode = null;
+            _referralDiscountPercent = 0;
+            _referralMaxDiscount = 0;
+          });
         },
-        borderRadius: BorderRadius.circular(14),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0xFFDDF5F2) : Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? _teal : const Color(0xFFE6ECEB),
-              width: selected ? 1.4 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              // Logo kartu berjajar
-              Row(
-                children: _cardPaymentLogos.map((logo) => Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Image.asset(
-                    logo,
-                    width: 28,
-                    height: 20,
-                    fit: BoxFit.contain,
-                    errorBuilder: (ctx, err, _) => const SizedBox(width: 28),
-                  ),
-                )).toList(),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  t(context, 'reservationPaymentCardDebit'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: selected ? _tealDark : _ink,
-                  ),
-                ),
-              ),
-              Text(
-                _formatRupiah(_amountDue),
-                style: TextStyle(
-                  color: selected ? _tealDark : _ink,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
+        onApplyReferral: (code, pct, maxCap) {
+          setState(() {
+            _selectedVoucher = null;
+            _appliedReferralCode = code;
+            _referralDiscountPercent = pct;
+            _referralMaxDiscount = maxCap;
+          });
+        },
       ),
+      transitionBuilder: (_, anim, _, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -4715,65 +4966,82 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     ),
   );
 
-  Widget _buildBottomAction() => _step == 0 ||
-          (_step == 5 &&
-              _paymentMethod == 'qris' &&
-              !_isPaymentDeadlineExpired)
-      ? const SizedBox.shrink()
-      : SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-            child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _saving
-                    ? null
-                    : _step == 5 && _isPaymentDeadlineExpired
-                    ? _returnToPaymentMethods
-                    : _next,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  elevation: 5,
-                  shadowColor: _teal.withValues(alpha: 0.28),
-                ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            t(
-                              context,
-                              _step == 5
-                                  ? _isPaymentDeadlineExpired
-                                        ? 'paymentDeadlineRetryButton'
-                                        : 'reservationPayNow'
-                                  : 'reservationNext',
-                            ),
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          if (_step != 5) ...[
-                            const SizedBox(width: 8),
-                            const Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
-                        ],
-                      ),
+  Widget _buildBottomAction() {
+    if (_step == 0 ||
+        (_step == 4 &&
+            _paymentMethod == 'qris' &&
+            !_isPaymentDeadlineExpired)) {
+      return const SizedBox.shrink();
+    }
+    if (_step == 3) {
+      return SafeArea(
+        child: PaymentStickyFooterBar(
+          primaryText: t(
+            context,
+            'reservationInlineTotalCost',
+          ).replaceFirst('{price}', _formatRupiah(_amountDue)),
+          secondaryText: t(context, 'reservationTaxAdminDisclaimer'),
+          buttonText: t(context, 'reservationPayNow'),
+          loading: _saving,
+          onPressed: _next,
+        ),
+      );
+    }
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _saving
+                ? null
+                : _step == 4 && _isPaymentDeadlineExpired
+                ? _returnToPaymentMethods
+                : _next,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _teal,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
+              elevation: 5,
+              shadowColor: _teal.withValues(alpha: 0.28),
             ),
+            child: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        t(
+                          context,
+                          _step == 4
+                              ? _isPaymentDeadlineExpired
+                                    ? 'paymentDeadlineRetryButton'
+                                    : 'reservationPayNow'
+                              : 'reservationNext',
+                        ),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      if (_step != 4) ...[
+                        const SizedBox(width: 8),
+                        const Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
+                    ],
+                  ),
           ),
-        );
+        ),
+      ),
+    );
+  }
 
   Widget _buildSuccess() => Column(
     children: [
@@ -4868,7 +5136,11 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       if (_successCountdown <= 1) {
         timer.cancel();
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const MainScreen(initialIndex: 1)),
+          MaterialPageRoute(
+            builder: (_) => const MainScreen(
+              initialIndex: MainScreen.tabAppointment,
+            ),
+          ),
           (route) => false,
         );
         return;
@@ -4943,4 +5215,371 @@ class _QrisPatternPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _QrisPatternPainter oldDelegate) => false;
+}
+
+class _VoucherReferralDialog extends StatefulWidget {
+  const _VoucherReferralDialog({
+    required this.candidates,
+    required this.selectedVoucher,
+    required this.rewardService,
+    required this.sessionCount,
+    required this.basePrice,
+    required this.travelFee,
+    required this.isHomeCare,
+    required this.ruleLabelBuilder,
+    required this.onSelectVoucher,
+    required this.onApplyReferral,
+  });
+
+  final List<RewardVoucher> candidates;
+  final RewardVoucher? selectedVoucher;
+  final RewardService rewardService;
+  final int sessionCount;
+  final int basePrice;
+  final int travelFee;
+  final bool isHomeCare;
+  final String Function(RewardVoucher voucher) ruleLabelBuilder;
+  final ValueChanged<RewardVoucher> onSelectVoucher;
+  final void Function(String code, int discountPercent, int maxDiscountAmount)
+  onApplyReferral;
+
+  @override
+  State<_VoucherReferralDialog> createState() => _VoucherReferralDialogState();
+}
+
+class _VoucherReferralDialogState extends State<_VoucherReferralDialog> {
+  final _codeCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  bool _submittingReferral = false;
+  String? _referralError;
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitCode() async {
+    final code = _codeCtrl.text.trim().toUpperCase();
+    if (code.isEmpty || _submittingReferral) return;
+
+    // 1. Check if code matches any active voucher owned by this user.
+    for (final v in widget.candidates) {
+      if (v.code.toUpperCase() == code) {
+        final eligible = RewardService.computeVoucherDiscount(
+          voucher: v,
+          basePrice: widget.basePrice,
+          travelFee: widget.travelFee,
+          sessionCount: widget.sessionCount,
+          isHomeCare: widget.isHomeCare,
+        );
+        if (eligible > 0) {
+          widget.onSelectVoucher(v);
+          Navigator.of(context).pop();
+        } else {
+          setState(
+            () => _referralError = t(
+              context,
+              'reservationVoucherIneligible',
+            ).replaceFirst('{rule}', widget.ruleLabelBuilder(v)),
+          );
+        }
+        return;
+      }
+    }
+
+    // 2. Otherwise validate against friend referral code in Supabase.
+    setState(() {
+      _submittingReferral = true;
+      _referralError = null;
+    });
+    try {
+      final res = await widget.rewardService.validateReferralCode(code);
+      if (!mounted) return;
+      if (res.valid) {
+        widget.onApplyReferral(
+          res.code.isNotEmpty ? res.code : code,
+          res.discountPercent,
+          res.maxDiscountAmount,
+        );
+        Navigator.of(context).pop();
+      } else {
+        setState(() {
+          _referralError = res.reason == 'own_code'
+              ? t(context, 'reservationReferralOwnCode')
+              : t(context, 'reservationReferralInvalid');
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _referralError = t(context, 'reservationReferralInvalid'));
+    } finally {
+      if (mounted) setState(() => _submittingReferral = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxH = MediaQuery.sizeOf(context).height * 0.62;
+
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 380, maxHeight: maxH),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x280E2C2F),
+                        blurRadius: 24,
+                        offset: Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Top Referral input card matching Figma image 2
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: _referralError != null
+                                ? const Color(0xFFE05252)
+                                : const Color(0xFFE7F0F0),
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x0D000000),
+                              blurRadius: 8,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _codeCtrl,
+                                textCapitalization:
+                                    TextCapitalization.characters,
+                                onSubmitted: (_) => _submitCode(),
+                                decoration: InputDecoration(
+                                  hintText: t(context, 'reservationReferralHint'),
+                                  hintStyle: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: _muted,
+                                  ),
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Material(
+                              color: _tealDark,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: _submittingReferral ? null : _submitCode,
+                                child: SizedBox(
+                                  width: 34,
+                                  height: 34,
+                                  child: Center(
+                                    child: _submittingReferral
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.send_rounded,
+                                            size: 17,
+                                            color: Colors.white,
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_referralError != null) ...[
+                        const SizedBox(height: 6),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            _referralError!,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFFC65353),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      if (widget.candidates.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 28),
+                          child: Column(
+                            children: [
+                              const Icon(
+                                Icons.confirmation_number_outlined,
+                                color: _teal,
+                                size: 32,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                t(context, 'rewardNoVouchersYet'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _ink,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                t(context, 'rewardNoVouchersDesc'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: _muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Flexible(
+                          child: ScrollbarTheme(
+                            data: ScrollbarThemeData(
+                              thumbColor: const WidgetStatePropertyAll(_teal),
+                              trackColor: const WidgetStatePropertyAll(
+                                Color(0xFFE7F0F0),
+                              ),
+                              radius: const Radius.circular(6),
+                              thickness: const WidgetStatePropertyAll(5),
+                            ),
+                            child: Scrollbar(
+                              controller: _scrollCtrl,
+                              thumbVisibility: true,
+                              trackVisibility: true,
+                              child: ListView.separated(
+                                controller: _scrollCtrl,
+                                shrinkWrap: true,
+                                padding: const EdgeInsets.only(right: 10),
+                                itemCount: widget.candidates.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (_, index) {
+                                  final v = widget.candidates[index];
+                                  final eligibleDiscount =
+                                      RewardService.computeVoucherDiscount(
+                                        voucher: v,
+                                        basePrice: widget.basePrice,
+                                        travelFee: widget.travelFee,
+                                        sessionCount: widget.sessionCount,
+                                        isHomeCare: widget.isHomeCare,
+                                      );
+                                  final canApply = eligibleDiscount > 0;
+                                  final isSelected =
+                                      widget.selectedVoucher?.voucherId ==
+                                          v.voucherId &&
+                                      widget.selectedVoucher?.userVoucherId ==
+                                          v.userVoucherId;
+
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Opacity(
+                                        opacity: canApply ? 1.0 : 0.62,
+                                        child: VoucherTicketCard(
+                                          voucher: v,
+                                          isOwnedMode: true,
+                                          isSelected: isSelected,
+                                          actionEnabled: canApply,
+                                          onTap: () {
+                                            if (canApply) {
+                                              widget.onSelectVoucher(v);
+                                              Navigator.of(context).pop();
+                                            }
+                                          },
+                                          onActionTap: () {
+                                            widget.onSelectVoucher(v);
+                                            Navigator.of(context).pop();
+                                          },
+                                        ),
+                                      ),
+                                      if (!canApply)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 4,
+                                            left: 6,
+                                          ),
+                                          child: Text(
+                                            widget.ruleLabelBuilder(v),
+                                            style: const TextStyle(
+                                              fontSize: 10.5,
+                                              color: Color(0xFFC65353),
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: -28,
+                  right: 2,
+                  child: GestureDetector(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.close_rounded,
+                        color: Color(0xFFE05252),
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

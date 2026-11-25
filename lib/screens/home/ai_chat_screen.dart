@@ -7,13 +7,13 @@ import '../../l10n/app_language.dart';
 import '../../models/chat_message.dart';
 import '../../services/ai_chat_service.dart';
 import '../../widgets/custom_bottom_sheet.dart';
+import '../../widgets/staggered_reveal.dart';
 import 'reservation_flow_screen.dart';
 
 const _teal = Color(0xFF008F87);
 const _tealLight = Color(0xFFD4F5F3);
 const _ink = Color(0xFF0E2C2F);
 const _muted = Color(0xFF6F8D91);
-const _background = Color(0xFFF0F7F7);
 const _danger = Color(0xFFC62828);
 
 const _consentKey = 'ai_chat_consent_v1';
@@ -240,8 +240,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
       (city) => t(context, 'homeCareCity').replaceFirst('{city}', city),
     );
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ReservationFlowScreen(
+      buildSmoothRoute(
+        ReservationFlowScreen(
           initialServiceType: serviceType,
           initialClinic: clinic,
           initialComplaint: action.complaint,
@@ -272,24 +272,62 @@ class _AiChatScreenState extends State<AiChatScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _background,
+      backgroundColor: const Color(0xFFF6F9F9),
       appBar: AppBar(
-        backgroundColor: _background,
+        backgroundColor: Colors.white,
         foregroundColor: _ink,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, color: Color(0xFFEAF2F2)),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        centerTitle: true,
-        title: Text(
-          t(context, 'aiChatTitle'),
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: _ink,
-          ),
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: const BoxDecoration(
+                color: Color(0xFF00A79D),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.support_agent_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    t(context, 'aiChatHeaderBrand'),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                    ),
+                  ),
+                  Text(
+                    t(context, 'aiChatHeaderRole'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: _muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(
@@ -303,7 +341,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
         top: false,
         child: Column(
           children: [
-            _NoticeBanner(text: t(context, 'aiChatBanner')),
             Expanded(child: _buildBody()),
             _Composer(
               controller: _input,
@@ -349,34 +386,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
       },
     );
   }
-}
-
-class _NoticeBanner extends StatelessWidget {
-  final String text;
-  const _NoticeBanner({required this.text});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: _tealLight,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Row(
-      children: [
-        const Icon(Icons.info_outline_rounded, size: 18, color: _teal),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(color: _ink, fontSize: 12, height: 1.4),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class _EmptyState extends StatelessWidget {
@@ -477,124 +486,156 @@ class _Bubble extends StatelessWidget {
     const radius = Radius.circular(18);
     const tail = Radius.circular(4);
 
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (context, animVal, child) => Opacity(
+        opacity: animVal,
+        child: Transform.translate(
+          offset: Offset(0, 10 * (1 - animVal)),
+          child: child,
         ),
-        child: Column(
-          crossAxisAlignment: isUser
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            Opacity(
-              opacity: message.status == ChatSendStatus.sending ? 0.7 : 1,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: isUser ? _teal : Colors.white,
-                  borderRadius: BorderRadius.only(
-                    topLeft: radius,
-                    topRight: radius,
-                    bottomLeft: isUser ? radius : tail,
-                    bottomRight: isUser ? tail : radius,
-                  ),
-                  boxShadow: isUser
-                      ? null
-                      : [
-                          BoxShadow(
-                            color: _ink.withValues(alpha: 0.05),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                ),
-                child: SelectableText(
-                  message.content,
-                  style: TextStyle(
-                    color: isUser ? Colors.white : _ink,
-                    fontSize: 14,
-                    height: 1.45,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            if (failed)
-              InkWell(
-                onTap: onRetry,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
+      ),
+      child: Align(
+        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+          ),
+          child: Column(
+            crossAxisAlignment: isUser
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
+            children: [
+              Opacity(
+                opacity: message.status == ChatSendStatus.sending ? 0.72 : 1,
+                child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 4,
+                    horizontal: 14,
+                    vertical: 11,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        size: 14,
-                        color: _danger,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          '${message.error ?? t(context, 'aiChatErrorGeneric')} '
-                          '${t(context, 'aiChatTapToRetry')}',
-                          style: const TextStyle(
-                            color: _danger,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.only(
+                      topLeft: radius,
+                      topRight: radius,
+                      bottomLeft: isUser ? radius : tail,
+                      bottomRight: isUser ? tail : radius,
+                    ),
+                    border: Border.all(
+                      color: failed
+                          ? _danger.withValues(alpha: 0.35)
+                          : const Color(0xFFEBF2F2),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _ink.withValues(alpha: 0.045),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
-                ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  _time(message.createdAt),
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  child: SelectableText(
+                    message.content,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 13.5,
+                      height: 1.45,
+                    ),
+                  ),
                 ),
               ),
-            if (onBooking != null || onWhatsApp != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: onBooking != null
-                    ? FilledButton.icon(
-                        onPressed: onBooking,
-                        icon: const Icon(Icons.event_available_rounded),
-                        label: Text(t(context, 'aiChatActionBooking')),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _teal,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+              const SizedBox(height: 4),
+              if (failed)
+                InkWell(
+                  onTap: onRetry,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 14,
+                          color: _danger,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            '${message.error ?? t(context, 'aiChatErrorGeneric')} '
+                            '${t(context, 'aiChatTapToRetry')}',
+                            style: const TextStyle(
+                              color: _danger,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      )
-                    : OutlinedButton.icon(
-                        onPressed: onWhatsApp,
-                        icon: const Icon(Icons.chat_rounded),
-                        label: Text(t(context, 'aiChatActionWhatsApp')),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _teal,
-                          side: const BorderSide(color: _teal, width: 1.5),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _time(message.createdAt),
+                        style: const TextStyle(color: _muted, fontSize: 10.5),
                       ),
-              ),
-          ],
+                      if (isUser) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          message.status == ChatSendStatus.sending
+                              ? Icons.done_rounded
+                              : Icons.done_all_rounded,
+                          size: 14,
+                          color: message.status == ChatSendStatus.sent
+                              ? const Color(0xFF2B90D9)
+                              : _muted,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (onBooking != null || onWhatsApp != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: onBooking != null
+                      ? FilledButton.icon(
+                          onPressed: onBooking,
+                          icon: const Icon(Icons.event_available_rounded),
+                          label: Text(t(context, 'aiChatActionBooking')),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _teal,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: onWhatsApp,
+                          icon: const Icon(Icons.chat_rounded),
+                          label: Text(t(context, 'aiChatActionWhatsApp')),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _teal,
+                            side: const BorderSide(color: _teal, width: 1.5),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -661,65 +702,62 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      boxShadow: [
-        BoxShadow(
-          color: _ink.withValues(alpha: 0.05),
-          blurRadius: 16,
-          offset: const Offset(0, -4),
-        ),
-      ],
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: TextField(
-            controller: controller,
-            enabled: enabled,
-            minLines: 1,
-            maxLines: 4,
-            maxLength: AiChatService.maxMessageLength,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              hintText: t(context, 'aiChatInputHint'),
-              hintStyle: const TextStyle(color: _muted),
-              counterText: '',
-              filled: true,
-              fillColor: _background,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 12,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(22),
-                borderSide: BorderSide.none,
+    color: Colors.transparent,
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(18, 4, 8, 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: const Color(0xFFE7F0F0)),
+        boxShadow: [
+          BoxShadow(
+            color: _ink.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: controller,
+              enabled: enabled,
+              minLines: 1,
+              maxLines: 4,
+              maxLength: AiChatService.maxMessageLength,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                hintText: t(context, 'aiChatInputHint'),
+                hintStyle: const TextStyle(color: _muted, fontSize: 13.5),
+                counterText: '',
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: controller,
-          builder: (context, value, _) {
-            final canSend = enabled && !sending && value.text.trim().isNotEmpty;
-            return IconButton.filled(
-              tooltip: t(context, 'aiChatSend'),
-              onPressed: canSend ? () => onSend(null) : null,
-              icon: const Icon(Icons.send_rounded),
-              style: IconButton.styleFrom(
-                backgroundColor: _teal,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: _tealLight,
-                disabledForegroundColor: Colors.white,
-                fixedSize: const Size(48, 48),
-              ),
-            );
-          },
-        ),
-      ],
+          const SizedBox(width: 6),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              final canSend =
+                  enabled && !sending && value.text.trim().isNotEmpty;
+              return IconButton(
+                tooltip: t(context, 'aiChatSend'),
+                onPressed: canSend ? () => onSend(null) : null,
+                icon: Icon(
+                  Icons.send_rounded,
+                  color: canSend ? const Color(0xFF00A79D) : _muted,
+                  size: 21,
+                ),
+              );
+            },
+          ),
+        ],
+      ),
     ),
   );
 }

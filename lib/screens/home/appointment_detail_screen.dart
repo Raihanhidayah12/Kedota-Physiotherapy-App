@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:android_intent_plus/android_intent.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -624,7 +625,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen>
         ? t(context, 'calendarAppointmentDetails')
         : widget.item.complaint;
     final eventLocation = _displayAddress;
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       final intent = AndroidIntent(
         action: 'android.intent.action.INSERT',
         data: 'content://com.android.calendar/events',
