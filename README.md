@@ -689,15 +689,16 @@ Gunakan `flutter devices` untuk melihat device dan `flutter run -d <device-id>` 
 ### Build dan Rilis Android (APK)
 
 ```bash
-flutter build apk --release
-flutter build appbundle --release
+flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
+flutter build appbundle --release --obfuscate --split-debug-info=build/app/outputs/symbols
 flutter build ios --release
 ```
 
 - Output APK release siap distribusi (dengan nama aplikasi & versi) otomatis diekspor ke `build/release/Kedota-Physiotherapy-v<versionName>.apk` (mis. `build/release/Kedota-Physiotherapy-v1.0.0.apk`), sedangkan output internal Gradle juga memakai nama `build/app/outputs/apk/release/Kedota-Physiotherapy-release.apk` (`build/app/outputs/flutter-apk/app-release.apk` & `.sha1` tetap dipertahankan secara internal oleh Flutter CLI).
 - Untuk menginstal langsung ke perangkat Android via USB/ADB: `adb install -r build/release/Kedota-Physiotherapy-v1.0.0.apk` (atau salin file `.apk` tersebut ke perangkat pengguna dan aktifkan izin instalasi dari sumber tidak dikenal jika diminta).
+- Build release sudah mengaktifkan **R8/ProGuard** (`isMinifyEnabled = true`, `isShrinkResources = true`), `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, `network_security_config.xml` (HTTPS-only dengan CA sistem), dan `data_extraction_rules.xml`. Pastikan file `.env` **tidak** memuat `SUPABASE_SERVICE_ROLE_KEY` (simpan secret backend hanya di `supabase/.env` / Supabase Secrets).
 - Jika ingin mendistribusikan secara publik via GitHub, unggah file APK dari `build/release/` ke menu **GitHub Releases** (karena direktori `build/` dikecualikan di `.gitignore`).
-- Build iOS hanya dapat dibuat di macOS/Xcode. Android release di `android/app/build.gradle.kts` saat ini memakai `signingConfigs.getByName("debug")`; konfigurasikan keystore release produksi sendiri sebelum rilis ke Google Play Store. Verifikasi OAuth, notifikasi, izin kamera/lokasi, penyimpanan QR, dan privacy cover di device tiap platform sebelum rilis.
+- Untuk signing produksi Google Play Store, buat file `android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) yang mengarah ke keystore `.jks`; jika `android/key.properties` belum ada, `android/app/build.gradle.kts` memakai `debug` signing sebagai fallback development (ganti dengan keystore produksi sebelum rilis atau scan akhir MobSF). Verifikasi OAuth, notifikasi, izin kamera/lokasi, penyimpanan QR, dan privacy cover di device tiap platform sebelum rilis.
 
 ---
 

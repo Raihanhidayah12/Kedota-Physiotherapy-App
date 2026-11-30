@@ -17,6 +17,11 @@ import 'widgets/network_status_guard.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Disable debugPrint console/Logcat output in release builds.
+  if (kReleaseMode) {
+    debugPrint = (String? message, {int? wrapWidth}) {};
+  }
+
   // Kunci orientasi aplikasi hanya untuk mode tegak (portrait)
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,

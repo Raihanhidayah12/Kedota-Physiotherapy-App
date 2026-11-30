@@ -80,5 +80,16 @@
 	<string>Aplikasi Kedota Physiotherapy membutuhkan akses kalender untuk menyimpan jadwal terapi Anda.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Aplikasi Kedota Physiotherapy membutuhkan akses kalender untuk menyimpan jadwal terapi Anda.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<false/>
+	</dict>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+		<string>mailto</string>
+		<string>whatsapp</string>
+	</array>
 </dict>
 </plist>

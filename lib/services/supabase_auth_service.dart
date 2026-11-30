@@ -1108,7 +1108,6 @@ class SupabaseAuthService {
   /// deactivated status) via secure server-side RPC (zero PII leakage).
   Future<AccountCheckResult> checkAccountStatus(String phone) async {
     try {
-      debugPrint('checkAccountStatus input phone: "$phone"');
       final row = await _checkPhoneAccountStatusRaw(phone);
       if (row['is_registered'] != true) {
         return AccountCheckResult(isRegistered: false);
