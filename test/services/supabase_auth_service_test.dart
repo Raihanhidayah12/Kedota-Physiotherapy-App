@@ -1,8 +1,49 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:kedotaapp/services/supabase_auth_service.dart';
 import 'package:kedotaapp/services/supabase_api_client.dart';
+import 'package:kedotaapp/utils/rest_crypto.dart';
+
+class _UpdatePinStubAdapter implements HttpClientAdapter {
+  _UpdatePinStubAdapter({
+    required this.statusCode,
+    required this.responseBody,
+    this.responseHeaders = const {},
+  });
+
+  final int statusCode;
+  final String responseBody;
+  final Map<String, List<String>> responseHeaders;
+  Object? capturedWireBody;
+  Map<String, dynamic> capturedHeaders = const {};
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    capturedWireBody = options.data;
+    capturedHeaders = Map<String, dynamic>.from(options.headers);
+    return ResponseBody.fromString(
+      responseBody,
+      statusCode,
+      headers: {
+        'content-type': ['application/json'],
+        ...responseHeaders,
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 // Anotasi ini akan memberitahu build_runner untuk membuat class MockSupabaseClient, dll.
 @GenerateMocks([SupabaseClient, GoTrueClient, SupabaseApiClient])
@@ -165,6 +206,72 @@ void main() {
         rpcOverride: (fnName, {params}) async => {'found': false},
       );
       expect(await svc.lookupOwnGoogleLinkedProfile(), isNull);
+    });
+  });
+
+  group('SupabaseAuthService - updateUserPin REST Encryption', () {
+    setUp(() {
+      dotenv.testLoad(
+        fileInput: '''
+SUPABASE_URL=https://example.supabase.co
+SUPABASE_ANON_KEY=test_anon_key
+REST_ENCRYPT_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+REST_HMAC_KEY=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+''',
+      );
+    });
+
+    test('encrypts birth_date and new_pin inside wire envelope', () async {
+      final encryptedResp = RestCrypto.encryptPayload({'success': true});
+      final adapter = _UpdatePinStubAdapter(
+        statusCode: 200,
+        responseBody: jsonEncode(encryptedResp),
+        responseHeaders: const {'X-Encrypted': ['1']},
+      );
+      final dio = Dio()..httpClientAdapter = adapter;
+      final svc = SupabaseAuthService(
+        updatePinDio: dio,
+        rpcOverride: (_, {params}) async => null,
+      );
+
+      final ok = await svc.updateUserPin(
+        phone: '081234567890',
+        newPin: '654321',
+        birthDate: DateTime(1999, 8, 17),
+      );
+
+      expect(ok, isTrue);
+      expect(adapter.capturedHeaders['X-Encrypted'], '1');
+      final wire = Map<String, dynamic>.from(adapter.capturedWireBody! as Map);
+      expect(wire.keys, containsAll(['data', 'iv', 'sig']));
+      expect(jsonEncode(wire), isNot(contains('654321')));
+      expect(jsonEncode(wire), isNot(contains('1999-08-17')));
+
+      final decrypted = RestCrypto.decryptPayload(wire);
+      expect(decrypted['phone'], '081234567890');
+      expect(decrypted['new_pin'], '654321');
+      expect(decrypted['birth_date'], '1999-08-17');
+    });
+
+    test('rejects unencrypted 200 response from update-pin', () async {
+      final adapter = _UpdatePinStubAdapter(
+        statusCode: 200,
+        responseBody: jsonEncode({'success': true}),
+      );
+      final dio = Dio()..httpClientAdapter = adapter;
+      final svc = SupabaseAuthService(
+        updatePinDio: dio,
+        rpcOverride: (_, {params}) async => null,
+      );
+
+      await expectLater(
+        () => svc.updateUserPin(
+          phone: '081234567890',
+          newPin: '654321',
+          birthDate: DateTime(1999, 8, 17),
+        ),
+        throwsException,
+      );
     });
   });
 }

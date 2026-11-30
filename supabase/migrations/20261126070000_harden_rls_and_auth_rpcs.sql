@@ -253,7 +253,7 @@ begin
   end if;
 
   if v_profile.birth_date is null then
-    return true;
+    return false;
   end if;
 
   return v_profile.birth_date = p_birth_date;

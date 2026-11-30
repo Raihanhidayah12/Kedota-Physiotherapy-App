@@ -18,15 +18,20 @@ import 'supabase_api_client.dart';
 import 'client_error_log_service.dart';
 import '../utils/booking_code.dart';
 
-String get _supabasePublishableKey =>
-    dotenv.env['SUPABASE_ANON_KEY'] ??
-    const String.fromEnvironment(
-      'SUPABASE_ANON_KEY',
-      defaultValue: 'sb_publishable_UgW9oHNC_Fzc7fUEFyecoQ_DUUqM25k',
-    );
+String get _supabasePublishableKey {
+  final envKey = dotenv.isInitialized ? dotenv.env['SUPABASE_ANON_KEY'] : null;
+  if (envKey != null && envKey.trim().isNotEmpty) {
+    return envKey.trim();
+  }
+  return const String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: 'sb_publishable_UgW9oHNC_Fzc7fUEFyecoQ_DUUqM25k',
+  );
+}
 
 class SupabaseAuthService {
   SupabaseAuthService({
+    @visibleForTesting this._client,
     Dio? updatePinDio,
     @visibleForTesting this._rpcOverride,
   }) : _updatePinDio = updatePinDio == null
@@ -39,6 +44,14 @@ class SupabaseAuthService {
   _rpcOverride;
 
   Dio get _encryptedUpdatePinDio => _updatePinDio ??= createRestCryptoDio();
+
+  User? get _currentUserOrNull =>
+      (_rpcOverride != null && _client == null) ? null : client.auth.currentUser;
+
+  String get _sessionOrPublishableToken =>
+      (_rpcOverride != null && _client == null)
+          ? _supabasePublishableKey
+          : (client.auth.currentSession?.accessToken ?? _supabasePublishableKey);
 
   Future<dynamic> _callRpc(String fnName, {Map<String, dynamic>? params}) {
     if (_rpcOverride != null) {
@@ -1175,12 +1188,13 @@ class SupabaseAuthService {
   /// Semua operasi yang butuh service-role key (update profiles + sync auth
   /// password) dilakukan di server — Flutter hanya kirim JWT + PIN hash.
   String get _updatePinFunctionUrl {
-    final url =
-        dotenv.env['SUPABASE_URL'] ??
-        const String.fromEnvironment(
-          'SUPABASE_URL',
-          defaultValue: 'https://wwmctqhbqpsbkyxkeaqv.supabase.co',
-        );
+    final envUrl = dotenv.isInitialized ? dotenv.env['SUPABASE_URL'] : null;
+    final url = (envUrl != null && envUrl.trim().isNotEmpty)
+        ? envUrl.trim()
+        : const String.fromEnvironment(
+            'SUPABASE_URL',
+            defaultValue: 'https://wwmctqhbqpsbkyxkeaqv.supabase.co',
+          );
     return '$url/functions/v1/update-pin';
   }
 
@@ -1189,10 +1203,11 @@ class SupabaseAuthService {
     required String phone,
     required String newPin,
     bool allowSamePin = false,
+    DateTime? birthDate,
   }) async {
     try {
       final newPinHash = hashPin(newPin);
-      final currentUser = client.auth.currentUser;
+      final currentUser = _currentUserOrNull;
 
       // Signed-in users update their own profile directly via owner RLS.
       if (currentUser != null) {
@@ -1240,8 +1255,7 @@ class SupabaseAuthService {
 
       debugPrint('updateUserPin: calling encrypted Edge Function');
 
-      final token =
-          client.auth.currentSession?.accessToken ?? _supabasePublishableKey;
+      final token = _sessionOrPublishableToken;
 
       final response = await _encryptedUpdatePinDio.post(
         _updatePinFunctionUrl,
@@ -1250,6 +1264,7 @@ class SupabaseAuthService {
           'new_pin_hash': newPinHash,
           'new_pin': newPin,
           'allow_same_pin': allowSamePin,
+          if (birthDate != null) 'birth_date': _formatDate(birthDate),
         },
         options: Options(
           headers: {
@@ -1389,7 +1404,7 @@ class SupabaseAuthService {
 
       if (resolved['found'] != true) {
         // Fallback: if phone lookup missed while already signed in, check own row.
-        final currentUser = client.auth.currentUser;
+        final currentUser = _currentUserOrNull;
         if (currentUser != null) {
           final ownRow = await client
               .from('profiles')

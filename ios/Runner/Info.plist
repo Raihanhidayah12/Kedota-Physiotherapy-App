@@ -80,6 +80,19 @@
 	<string>Aplikasi Kedota Physiotherapy membutuhkan akses kalender untuk menyimpan jadwal terapi Anda.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Aplikasi Kedota Physiotherapy membutuhkan akses kalender untuk menyimpan jadwal terapi Anda.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>io.supabase.flutter</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>io.supabase.flutter</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

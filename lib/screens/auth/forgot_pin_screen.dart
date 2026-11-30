@@ -1021,7 +1021,10 @@ class _BirthDateVerificationScreenState
       if (isValid) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (_) => ResetPinFormScreen(phoneNumber: widget.phoneNumber),
+            builder: (_) => ResetPinFormScreen(
+              phoneNumber: widget.phoneNumber,
+              verifiedBirthDate: _selectedBirthDate,
+            ),
           ),
         );
       } else {
@@ -1214,8 +1217,13 @@ class _BirthDateVerificationScreenState
 
 class ResetPinFormScreen extends StatefulWidget {
   final String phoneNumber;
+  final DateTime? verifiedBirthDate;
 
-  const ResetPinFormScreen({super.key, required this.phoneNumber});
+  const ResetPinFormScreen({
+    super.key,
+    required this.phoneNumber,
+    this.verifiedBirthDate,
+  });
 
   @override
   State<ResetPinFormScreen> createState() => _ResetPinFormScreenState();
@@ -1341,6 +1349,7 @@ class _ResetPinFormScreenState extends State<ResetPinFormScreen>
       final success = await SupabaseAuthService().updateUserPin(
         phone: widget.phoneNumber,
         newPin: _firstPin,
+        birthDate: widget.verifiedBirthDate,
       );
 
       if (!mounted) return;
