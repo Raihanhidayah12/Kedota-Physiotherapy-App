@@ -6,13 +6,13 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 
 ## Status Saat Ini
 
-- Framework: Flutter dengan Dart SDK `^3.12.2` (`version: 1.0.0+1`)
+- Framework: Flutter dengan Dart SDK `^3.12.2` (`version: 2.0.0+2`, dual-release feature toggle via `AppFeatureFlags`)
 - Backend: Supabase Auth, PostgreSQL, Storage, REST API, RPC, dan Edge Functions (`update-pin`, `client-error-log`, `ai-chat`)
 - Bahasa UI: Bahasa Indonesia (default) dan English melalui kamus terpusat di `lib/l10n/app_language.dart`
 - Peta & Geocoding: `flutter_map` (Google Maps → Geoapify → OpenStreetMap tiles & geocoding dengan fallback otomatis)
 - Pembayaran: alur UI 4 tahap, voucher & referral, membership VIP, dan RPC pelunasan tersedia; payment gateway masih demo
 - Environment: URL dan anon key Supabase dibaca dari file `.env` (dibundel sebagai asset)
-- Pengujian: unit/widget, benchmark performa, dan responsive sweep (`131` test lokal lulus) tersedia; jalankan `flutter test -j 1` pada checkout terkini untuk verifikasi
+- Pengujian: unit/widget, benchmark performa, dan responsive sweep (`138` test lokal pada `26` file lulus via `flutter test -j 1`); selalu jalankan `flutter test -j 1` pada checkout terkini untuk verifikasi
 
 ---
 
@@ -44,9 +44,9 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 | ⚡ Edge Functions | 🟢 Selesai | `update-pin`, `client-error-log`, dan `ai-chat` (Deno runtime) |
 | 📊 HTTP 5xx Error Logging | 🟢 Teruji | Log 5xx disimpan ke tabel `error_logs` pada Supabase |
 | 📑 Legal Documents UI | 🟢 Selesai | Syarat & Ketentuan dan Kebijakan Privasi menggunakan accordion |
-| 🏠 Home & Main Navigation | 🟢 Selesai | Bottom nav 5 tab: Beranda, Membership, Janji Temu, Reward, dan Profil |
+| 🏠 Home & Main Navigation (`AppFeatureFlags`) | 🟢 Selesai | Bottom nav 5 tab di `v2.0.0` (default) atau 3 tab tanpa Membership/Reward di `v1.0.0` (`ENABLE_MEMBERSHIP`/`ENABLE_REWARD=false`) |
 | 👑 Membership (`Kedota Care VIP`) | 🟢 Selesai | Paket 60 hari (`Rp399.000` + PPN 11%), siklus benefit bulanan otomatis & expiry voucher benefit saat masa aktif habis |
-| 🎁 Reward, Voucher & Riwayat Poin | 🟢 Selesai | Tier (Bronze–Platinum), `+50` poin/sesi selesai, `+10` poin/tugas harian, tukar voucher, VIP reward, dan layar Riwayat Poin |
+| 🎁 Reward, Voucher & Riwayat Poin | 🟢 Selesai | Tier (Bronze–Platinum), `+50` poin/sesi selesai, `+10` poin/tugas harian, **Voucher Saya** (sub-tab Membership VIP), preview katalog VIP (redirect non-member), dan Riwayat Poin |
 | 💬 Dukungan & Virtual Assistant AI | 🟢 Selesai | Layar Dukungan Pelanggan + chat AI (`ai-chat`) terhubung ke riwayat chat dan pre-fill booking |
 | 📅 Reservasi 4 Langkah & Voucher/Referral | 🟢 Selesai | Auto-save draft, pilih voucher milik sendiri atau kode referral teman, metode pembayaran lengkap, & `fromVoucher` pre-fill |
 | 🗺️ Peta Interaktif (Home Care) | 🟢 Selesai | `flutter_map` + sistem 3 tier Google Maps → Geoapify → OpenStreetMap; Google: `region=ID`, `language=id`, `components=country:ID`; Geoapify: `filter=countrycode:id`; tile dan reverse/forward geocoding dengan fallback otomatis |
@@ -59,7 +59,7 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 | 🔒 Proteksi Slot | 🟢 Selesai | Unique index mencegah dua janji aktif di slot yang sama |
 | 📋 Detail Riwayat Done | 🟢 Selesai | Tampilkan catatan klinis, skor progres (VAS/ROM/MMT/ODI), dan rekomendasi terapis dari DB |
 | 🔐 REST Payload Encryption (AES-256-CBC + HMAC-SHA256) | 🟢 Selesai | encryptPayload/decryptPayload + enkripsi selektif field sensitif + Dio interceptor |
-| 🧪 App Performance Benchmark Tests | 🟢 Selesai | 22 tests, 5 kategori: crypto, hash, phone, address, core utils |
+| 🧪 App Performance Benchmark Tests | 🟢 Selesai | `30` tests pada `6` file benchmark (`crypto`, `pin hash`, `phone validator`, `address format`, `core`, `checklist`) |
 | 🚫 DP Hangus & No-Show | 🟢 Selesai | DP belum lunas hangus saat tidak hadir; pembayaran lunas dapat reschedule maks 24 jam |
 
 ---
@@ -142,7 +142,7 @@ Sign In → Continue with Google → PIN Verification → Home Screen
 - Pengingat melengkapi profil muncul untuk akun yang belum memiliki NIK dan alamat lengkap.
 - Tombol silang menyimpan status dismiss per akun di device, sehingga pengingat tidak muncul lagi setelah ditutup.
 - Pengingat juga tidak ditampilkan lagi jika akun sudah memiliki janji temu.
-- Navigasi utama menyediakan 5 tab: **Beranda**, **Membership**, **Janji Temu**, **Reward**, dan **Profil** (`MainScreen`).
+- Navigasi utama pada build aktif **`v2.0.0`** menyediakan 5 tab: **Beranda**, **Membership**, **Janji Temu**, **Reward**, dan **Profil** (`MainScreen`). Melalui toggle `AppFeatureFlags` (`ENABLE_MEMBERSHIP=false`, `ENABLE_REWARD=false`), build rilis tahap 1 (**`v1.0.0`**) menyembunyikan tab Membership/Reward dan promo voucher menjadi 3 tab (**Beranda**, **Janji Temu**, **Profil**).
 - NIK dan alamat tidak lagi diwajibkan untuk menyelesaikan profil; keduanya bersifat opsional.
 - Pengingat profil tidak muncul jika NIK sudah terisi atau jika akun sudah memiliki janji temu.
 
@@ -197,7 +197,7 @@ Saat pengguna menekan **`Pakai`** pada voucher dari tab **Membership**, **Reward
   - **Siklus & Kedaluwarsa**: Saat memasuki siklus bulan ke-2, sisa benefit siklus lama otomatis kedaluwarsa dan benefit bulan baru diterbitkan. Saat masa aktif 60 hari habis (`valid_until < current_date`), status membership menjadi `expired`, sisa voucher benefit (`source = 'membership'`) ikut `expired`, tab Membership kembali ke Early State, dan akses Reward Eksklusif VIP dinonaktifkan sementara voucher hasil tukar poin tetap mengikuti `valid_until` masing-masing.
 - **Reward & Riwayat Poin**:
   - Tier dihitung dari sesi berstatus `completed` (`Bronze` → `Silver` ≥2 → `Gold` ≥5 → `Platinum` ≥8), `+50` poin per sesi selesai, serta `+10` poin per tugas harian mandiri di Beranda.
-  - Penukaran poin (`redeem_reward_voucher`) atomik di database lengkap dengan katalog khusus member VIP (`KDTVIP_DISC25`, `KDTVIP_SHIP`).
+  - Penukaran poin (`redeem_reward_voucher`) atomik di database lengkap dengan katalog khusus member VIP (`KDTVIP_DISC25`, `KDTVIP_SHIP`, flag `requires_membership = true`). Katalog penukaran VIP tetap ditampilkan kepada seluruh pengguna untuk pratinjau (non-member diarahkan ke tab **Membership** sebelum menukar), sedangkan **Voucher Saya** menampilkan sub-tab **Membership** khusus bagi pengguna yang sudah memiliki VIP Membership aktif.
   - Halaman **Riwayat Poin** (`PointHistoryScreen`, via RPC `get_reward_point_history`) menampilkan saldo terkini, total poin masuk vs terpakai, serta filter mutasi poin.
 - **Dukungan Pelanggan & Virtual Assistant AI**:
   - `SupportScreen` menyediakan informasi layanan, jam operasional, kontak WhatsApp/email, dan tombol **Mulai Chat** ke `AiChatScreen`.
@@ -400,7 +400,7 @@ Notifikasi nomor 14 tidak lagi menggunakan satu pesan statis, melainkan berganti
 - Setelah aktif, cek data di **Supabase Dashboard → Table Editor → `error_logs`**. Log runtime Edge Function bisa dilihat di **Logs → Edge Functions → `client-error-log`**.
 - Pengujian dashboard berhasil menyimpan log uji (`GET /test/error-log`, status `500`) ke tabel. Hapus baris tersebut jika tabel ingin berisi log kejadian nyata saja.
 - Edge Function mengembalikan error jika penyimpanan database gagal atau konfigurasi server belum ada.
-- Dokumentasi: [`docs/5xx-error-logging.md`](docs/5xx-error-logging.md)
+- Implementasi server & dokumentasi API: [`supabase/functions/client-error-log/index.ts`](supabase/functions/client-error-log/index.ts) & [`docs/swagger-ui.html`](docs/swagger-ui.html) (`POST /functions/v1/client-error-log`, rate limit `30/menit` & `5/menit` duplikat).
 
 ### 15. 🔓 Lupa PIN Flow
 
@@ -526,7 +526,7 @@ Flutter App (Client)          Edge Function: update-pin (Server)
 **Deployment:**
 ```bash
 supabase login
-supabase link --project-ref wwmctqhbqpsbkyxkeaqv
+supabase link --project-ref <project-ref>
 supabase functions deploy update-pin
 supabase functions deploy client-error-log
 supabase functions deploy ai-chat
@@ -540,7 +540,7 @@ supabase functions deploy ai-chat
 
 ## 🗃️ Schema Supabase Database
 
-Skema database saat ini tersebar pada sembilan file migrasi di `supabase/migrations/` dan sudah diterapkan ke project live (`wwmctqhbqpsbkyxkeaqv`) melalui `supabase db query --linked -f`:
+Skema database saat ini tersebar pada **10 file migrasi lokal** di `supabase/migrations/` (dikecualikan dari repository publik GitHub melalui `.gitignore` untuk melindungi data/skema internal) dan diterapkan ke project live (`<project-ref>`) melalui `supabase db query --linked -f`:
 - `20261013120000_complete_kedota_app_schema.sql`: `profiles`, `appointments`, `error_logs`, RLS, trigger, & RPC dasar
 - `20261118140000_ai_chat.sql`: `chat_conversations` & `chat_messages`
 - `20261126010000_reward_vouchers.sql`: `reward_vouchers`, `user_vouchers`, `reward_point_events`, & RPC reward/poin
@@ -550,6 +550,7 @@ Skema database saat ini tersebar pada sembilan file migrasi di `supabase/migrati
 - `20261126050000_expire_membership_benefit_vouchers.sql`: pembersihan otomatis benefit voucher saat membership kedaluwarsa
 - `20261126060000_membership_cycle_voucher_dates.sql`: proyeksi `valid_until` voucher benefit membership sesuai batas siklus 30 hari / 60 hari membership
 - `20261126070000_harden_rls_and_auth_rpcs.sql`: pengetatan RLS (menghapus akses baca publik `profiles`/`appointments`) & pemindahan lookup pra-login/slot ke RPC minimal `SECURITY DEFINER`
+- `20261201010000_reward_membership_visibility.sql`: visibilitas katalog reward `requires_membership = true` bagi pratinjau non-member & pembatasan redeem khusus member VIP aktif serta proyeksi `has_active_membership` di `get_reward_summary`
 
 Daftar `10` tabel aktif pada schema `public`:
 - `profiles`, `appointments`, `error_logs`
@@ -640,7 +641,7 @@ Daftar `10` tabel aktif pada schema `public`:
 | Server Functions | Supabase Edge Functions (Deno Runtime) |
 | Multi-Language | `AppLanguageScope` (Indonesia default + English) |
 | Observability | Dio interceptor + Flutter error handler + `client-error-log` Edge Function |
-| API Spec | OpenAPI 3.0 — `swagger_supabase_api_spec.txt` |
+| API Spec | OpenAPI 3.0.3 (`v2.0.0`, 40 path / 50 operasi) — [`docs/swagger-ui.html`](docs/swagger-ui.html), [`docs/swagger.yaml`](docs/swagger.yaml), [`docs/swagger.json`](docs/swagger.json) (generate ulang via `node docs/generate_swagger.js`) |
 
 `file_saver` 0.6.0 memakai `meta ^1.19.0`. Flutter 3.44.6 mematok `meta 1.18.0` lewat `flutter_test`, sehingga `pubspec.yaml` memakai `dependency_overrides` untuk menyelesaikan dependensi. Setelah Flutter SDK diperbarui ke versi dengan pin `meta` yang sesuai, override ini dapat dievaluasi kembali.
 
@@ -689,13 +690,20 @@ Gunakan `flutter devices` untuk melihat device dan `flutter run -d <device-id>` 
 ### Build dan Rilis Android (APK)
 
 ```bash
+# Release 2 aktif (v2.0.0+2 — default: Membership & Reward aktif)
 flutter build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
 flutter build appbundle --release --obfuscate --split-debug-info=build/app/outputs/symbols
+
+# Staged Release 1 (v1.0.0+1 — tanpa Membership & Reward via AppFeatureFlags)
+flutter build apk --release --build-name=1.0.0 --build-number=1 --dart-define=ENABLE_MEMBERSHIP=false --dart-define=ENABLE_REWARD=false --obfuscate --split-debug-info=build/app/outputs/symbols-v1
+flutter build appbundle --release --build-name=1.0.0 --build-number=1 --dart-define=ENABLE_MEMBERSHIP=false --dart-define=ENABLE_REWARD=false --obfuscate --split-debug-info=build/app/outputs/symbols-v1
+
 flutter build ios --release
 ```
 
-- Output APK release siap distribusi (dengan nama aplikasi & versi) otomatis diekspor ke `build/release/Kedota-Physiotherapy-v<versionName>.apk` (mis. `build/release/Kedota-Physiotherapy-v1.0.0.apk`), sedangkan output internal Gradle juga memakai nama `build/app/outputs/apk/release/Kedota-Physiotherapy-release.apk` (`build/app/outputs/flutter-apk/app-release.apk` & `.sha1` tetap dipertahankan secara internal oleh Flutter CLI).
-- Untuk menginstal langsung ke perangkat Android via USB/ADB: `adb install -r build/release/Kedota-Physiotherapy-v1.0.0.apk` (atau salin file `.apk` tersebut ke perangkat pengguna dan aktifkan izin instalasi dari sumber tidak dikenal jika diminta).
+- Output APK & AAB release siap distribusi (dengan nama aplikasi & versi) otomatis diekspor ke `build/release/Kedota-Physiotherapy-v<versionName>.apk` & `.aab` (`Kedota-Physiotherapy-v2.0.0.apk`/`.aab` untuk build penuh aktif, serta `Kedota-Physiotherapy-v1.0.0.apk`/`.aab` untuk rilis tahap 1 tanpa Membership & Reward), sedangkan output internal Gradle memakai `build/app/outputs/apk/release/Kedota-Physiotherapy-release.apk` (`build/app/outputs/flutter-apk/app-release.apk` & `.sha1` tetap dipertahankan secara internal oleh Flutter CLI).
+- Untuk menginstal langsung build terbaru ke perangkat Android via USB/ADB: `adb install -r build/release/Kedota-Physiotherapy-v2.0.0.apk` (atau pilih `v1.0.0.apk` untuk rilis tahap 1; aktifkan izin instalasi dari sumber tidak dikenal bila diminta).
+- Menjalankan `flutter run` secara otomatis meluncurkan konfigurasi aktif **`v2.0.0+2`** (lengkap dengan Membership & Reward). Untuk menguji tampilan rilis tahap 1 secara lokal, tambahkan `--dart-define=ENABLE_MEMBERSHIP=false --dart-define=ENABLE_REWARD=false`.
 - Build release sudah mengaktifkan **R8/ProGuard** (`isMinifyEnabled = true`, `isShrinkResources = true`), `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, `network_security_config.xml` (HTTPS-only dengan CA sistem), dan `data_extraction_rules.xml`. Pastikan file `.env` **tidak** memuat `SUPABASE_SERVICE_ROLE_KEY` (simpan secret backend hanya di `supabase/.env` / Supabase Secrets).
 - Jika ingin mendistribusikan secara publik via GitHub, unggah file APK dari `build/release/` ke menu **GitHub Releases** (karena direktori `build/` dikecualikan di `.gitignore`).
 - Untuk signing produksi Google Play Store, buat file `android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) yang mengarah ke keystore `.jks`; jika `android/key.properties` belum ada, `android/app/build.gradle.kts` memakai `debug` signing sebagai fallback development (ganti dengan keystore produksi sebelum rilis atau scan akhir MobSF). Verifikasi OAuth, notifikasi, izin kamera/lokasi, penyimpanan QR, dan privacy cover di device tiap platform sebelum rilis.
@@ -711,6 +719,7 @@ flutter build ios --release
 | `lib/screens/auth/` | Sign-in, OTP demo, PIN, pendaftaran, dan pemulihan PIN |
 | `lib/screens/errors/` | Layar no-internet, server down/gangguan server, dan rate limit OTP/PIN/verifikasi |
 | `lib/screens/home/` | Beranda, membership, reward, riwayat poin, reservasi 4 step, janji, riwayat, profil, dukungan/AI chat, pembayaran, notifikasi |
+| `lib/config/feature_flags.dart` | Feature toggle `AppFeatureFlags` (`ENABLE_MEMBERSHIP`, `ENABLE_REWARD`) untuk dual release (`v2.0.0` vs `v1.0.0`) |
 | `lib/services/membership_service.dart` | Integrasi RPC membership VIP & sinkronisasi benefit bulanan |
 | `lib/services/reward_service.dart` | Poin reward, katalog/penukaran voucher, riwayat poin, referral, dan kalkulasi diskon |
 | `lib/services/ai_chat_service.dart` | Komunikasi `ai-chat` Edge Function & riwayat percakapan |
@@ -726,8 +735,9 @@ flutter build ios --release
 | `lib/utils/rest_crypto.dart` | AES-256-CBC enkripsi/dekripsi payload REST + validasi kunci + SecurityException |
 | `lib/utils/rest_crypto_interceptor.dart` | Dio interceptor otomatis enkripsi request & dekripsi response endpoint sensitif |
 | `supabase/functions/` | Edge Functions `update-pin`, `client-error-log`, dan `ai-chat` |
-| `test/`, `integration_test/` | Unit/widget test (`123` kasus uji termasuk multi-device responsive sweep) dan integration test |
-| `test/performance/` | Benchmark test 5 kategori: crypto, hash, phone, address, core utils |
+| `test/`, `integration_test/` | Unit/widget/service/performance test (`138` test pada `26` file termasuk multi-device responsive sweep) dan integration test |
+| `test/performance/` | Benchmark test `30` kasus uji (`6` file): crypto, pin hash, phone validator, address format, core utils, & checklist |
+| `docs/` | OpenAPI/Swagger generator (`generate_swagger.js`) & spec UI (`swagger-ui.html`, `swagger.yaml`, `swagger.json`) |
 
 ---
 
@@ -736,6 +746,8 @@ flutter build ios --release
 ```
 lib/
 ├── main.dart
+├── config/
+│   └── feature_flags.dart                   # AppFeatureFlags (ENABLE_MEMBERSHIP & ENABLE_REWARD)
 ├── l10n/
 │   └── app_language.dart                    # Kamus terjemahan ID & EN
 ├── models/
@@ -751,7 +763,7 @@ lib/
 │   │   ├── edit_profile_screen.dart
 │   │   ├── history_screen.dart              # AppointmentItem model + riwayat
 │   │   ├── home_screen.dart
-│   │   ├── main_screen.dart                 # Bottom nav 5 tab
+│   │   ├── main_screen.dart                 # Bottom nav 5 tab (v2.0.0) / 3 tab (v1.0.0)
 │   │   ├── membership_benefit_detail_screen.dart
 │   │   ├── membership_payment_screen.dart
 │   │   ├── membership_payment_success_screen.dart
@@ -852,7 +864,7 @@ Integration test di `integration_test/app_test.dart` membutuhkan device Android/
 
 ### 🏎️ App Performance Benchmark Tests
 
-Benchmark test tersedia di folder `test/performance/` — 22 test, semua passing. Setiap file mengukur throughput dan latensi rata-rata pada komponen inti:
+Benchmark test tersedia di folder `test/performance/` — `30` test (`6` file), semua passing (`flutter test test/performance/`). Setiap file mengukur throughput dan latensi rata-rata pada komponen inti:
 
 | File | Apa yang diuji | Iterasi | Threshold |
 |---|---|---|---|
@@ -905,13 +917,13 @@ flutter build apk --release
 
 # 7. Deploy Edge Functions
 supabase login
-supabase link --project-ref wwmctqhbqpsbkyxkeaqv
+supabase link --project-ref <project-ref>
 supabase functions deploy client-error-log
 supabase functions deploy update-pin
 supabase functions deploy ai-chat
 ```
 
-Skema database (`9` file migrasi di `supabase/migrations/`) dikelola lewat `supabase db query --linked -f <file-migrasi>.sql` karena riwayat migration CLI jarak jauh tidak selalu ter-sinkron dengan baseline awal.
+Skema database (`10` file migrasi lokal di `supabase/migrations/`, dikecualikan dari GitHub via `.gitignore` demi keamanan skema) dikelola lewat `supabase db query --linked -f <file-migrasi>.sql` karena riwayat migration CLI jarak jauh tidak selalu ter-sinkron dengan baseline awal.
 
 > Jangan commit `.env`. Service-role key hanya boleh digunakan oleh Edge Function.
 
@@ -928,7 +940,7 @@ supabase functions serve ai-chat
 
 ## 🗒️ Catatan Migrasi DB
 
-Migrasi schema lengkap mencakup baseline (`20261013120000`), percakapan AI (`20261118140000`), sistem poin & voucher (`20261126010000`), Membership VIP (`20261126020000`), referral booking (`20261126030000`), riwayat poin (`20261126040000`), expiry otomatis voucher benefit membership (`20261126050000`), tanggal siklus voucher benefit (`20261126060000`), serta hardening RLS & RPC autentikasi/slot aman (`20261126070000`) sudah diterapkan ke project live (`wwmctqhbqpsbkyxkeaqv`).
+Migrasi schema lengkap mencakup baseline (`20261013120000`), percakapan AI (`20261118140000`), sistem poin & voucher (`20261126010000`), Membership VIP (`20261126020000`), referral booking (`20261126030000`), riwayat poin (`20261126040000`), expiry otomatis voucher benefit membership (`20261126050000`), tanggal siklus voucher benefit (`20261126060000`), hardening RLS & RPC autentikasi/slot aman (`20261126070000`), serta visibilitas katalog & penukaran voucher VIP (`20261201010000`) sudah diterapkan ke project live (`<project-ref>`). File SQL migrasi & state CLI lokal (`supabase/migrations/`, `supabase/.temp/`) dikecualikan dari repository publik GitHub melalui `.gitignore`.
 
 ---
 
