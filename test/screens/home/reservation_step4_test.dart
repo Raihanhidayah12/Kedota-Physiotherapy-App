@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kedotaapp/config/feature_flags.dart';
 import 'package:kedotaapp/l10n/app_language.dart';
 import 'package:kedotaapp/screens/home/reservation_flow_screen.dart';
 import 'package:kedotaapp/services/reward_service.dart';
@@ -29,6 +30,11 @@ void main() {
   testWidgets(
     'Reservation Step 4 renders Pilih Sesi & Pembayaran, owned Voucher/Referral dialog, and Other Payment Methods',
     (tester) async {
+      AppFeatureFlags.setTestOverrides(
+        membershipEnabled: true,
+        rewardEnabled: true,
+      );
+      addTearDown(AppFeatureFlags.resetTestOverrides);
       tester.view.physicalSize = const Size(420, 920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -314,6 +320,54 @@ void main() {
       expect(find.text('Voucher KDTMBR_SHIP (Diskon 100%)'), findsOneWidget);
       expect(find.text('- Rp 25.000'), findsOneWidget);
       expect(find.text('Total Biaya Rp 660.000'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Reservation Step 4 hides Voucher/Referral and zero Discount line when Release 1 toggles are disabled',
+    (tester) async {
+      AppFeatureFlags.resetTestOverrides();
+      tester.view.physicalSize = const Size(420, 920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      var summaryCalls = 0;
+      final trackingRewardService = RewardService(
+        rpcOverride: (fnName, {params}) async {
+          summaryCalls += 1;
+          return null;
+        },
+      );
+
+      await tester.pumpWidget(
+        AppLanguageScope(
+          notifier: appLanguageNotifier,
+          child: MaterialApp(
+            home: ReservationFlowScreen(
+              initialServiceType: 'Home Care',
+              initialClinic: 'Home Care Malang',
+              initialAddress: 'Jl. Raya Permata Jingga No.29, Malang',
+              initialSessionCount: 3,
+              initialStepOverride: 3,
+              rewardService: trackingRewardService,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(summaryCalls, 0);
+      expect(find.text('Pilih Sesi & Pembayaran'), findsOneWidget);
+      expect(find.text('Lunas'), findsOneWidget);
+      expect(find.text('DP'), findsOneWidget);
+      expect(find.text('Masukkan Referral / Pilih Voucher'), findsNothing);
+      expect(find.text('Diskon'), findsNothing);
+      expect(find.text('Total Biaya Rp 685.000'), findsOneWidget);
+      expect(find.text('Metode Pembayaran Lainnya'), findsOneWidget);
+      expect(find.text('Bayar Sekarang'), findsOneWidget);
     },
   );
 }

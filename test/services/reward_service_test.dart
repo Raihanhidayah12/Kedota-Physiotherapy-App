@@ -318,4 +318,64 @@ void main() {
       );
     });
   });
+
+  group('Membership-exclusive reward metadata', () {
+    test('parses has_active_membership and requires_membership cleanly', () {
+      final summary = RewardSummary.fromJson({
+        'points_balance': 200,
+        'completed_sessions': 2,
+        'tier': 'silver',
+        'next_tier': 'gold',
+        'sessions_to_next_tier': 3,
+        'tier_valid_until': '2027-01-10',
+        'has_active_membership': true,
+        'catalog': [
+          {
+            'id': 'v-vip-25',
+            'code': 'KDTVIP_DISC25',
+            'category': 'therapy',
+            'discount_percent': 25,
+            'max_discount_amount': 100000,
+            'min_therapy_count': 1,
+            'requires_membership': true,
+            'points_cost': 120,
+            'remaining_quota': 4,
+            'valid_until': '2027-06-30',
+          },
+          {
+            'id': 'v-reg-15',
+            'code': 'KDTV15',
+            'category': 'therapy',
+            'discount_percent': 15,
+            'max_discount_amount': 50000,
+            'min_therapy_count': 1,
+            'requires_membership': false,
+            'points_cost': 100,
+            'remaining_quota': 3,
+            'valid_until': '2026-12-31',
+          },
+        ],
+        'owned_vouchers': const [],
+      });
+
+      expect(summary.hasActiveMembership, isTrue);
+      expect(summary.catalog[0].requiresMembership, isTrue);
+      expect(summary.catalog[0].isMembershipExclusive, isTrue);
+      expect(summary.catalog[1].requiresMembership, isFalse);
+      expect(summary.catalog[1].isMembershipExclusive, isFalse);
+      expect(
+        const RewardVoucher(
+          voucherId: 'v-m',
+          code: 'KDTMBR50',
+          category: 'membership',
+          discountPercent: 50,
+          maxDiscountAmount: 75000,
+          minTherapyCount: 1,
+          validUntilIso: '2027-02-28',
+          pointsCost: 150,
+        ).isMembershipExclusive,
+        isTrue,
+      );
+    });
+  });
 }

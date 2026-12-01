@@ -8,6 +8,7 @@ import '../../widgets/custom_bottom_sheet.dart';
 import '../../widgets/kedota_crown_icon.dart';
 import '../../widgets/staggered_reveal.dart';
 import '../../widgets/voucher_ticket_card.dart';
+import 'main_screen.dart';
 import 'point_history_screen.dart';
 import 'reservation_flow_screen.dart';
 import 'voucher_detail_screen.dart';
@@ -26,9 +27,11 @@ class RewardBody extends StatefulWidget {
   const RewardBody({
     super.key,
     this.rewardService = const RewardService(),
+    this.onNavigateToMembershipTab,
   });
 
   final RewardService rewardService;
+  final VoidCallback? onNavigateToMembershipTab;
 
   @override
   State<RewardBody> createState() => _RewardBodyState();
@@ -92,6 +95,11 @@ class _RewardBodyState extends State<RewardBody>
         _summary = summary;
         _loading = false;
         _loadError = null;
+        if (_mainSegmentIndex == 0 &&
+            _subTabIndex > 1 &&
+            !_showOwnedMembershipTab) {
+          _subTabIndex = 0;
+        }
       });
       if (isFirstLoad) {
         _contentCtrl.forward(from: 0);
@@ -107,13 +115,16 @@ class _RewardBodyState extends State<RewardBody>
     }
   }
 
+  bool get _showOwnedMembershipTab =>
+      (_summary?.hasActiveMembership ?? false) ||
+      (_summary?.ownedVouchers.any((v) => v.category == 'membership') ?? false);
+
   String _activeCategory() {
-    if (_mainSegmentIndex == 0) {
-      return _subTabIndex == 1 ? 'shipping' : 'therapy';
-    }
     return switch (_subTabIndex) {
       1 => 'shipping',
-      2 => 'membership',
+      2 => (_mainSegmentIndex == 1 || _showOwnedMembershipTab)
+          ? 'membership'
+          : 'therapy',
       _ => 'therapy',
     };
   }
@@ -130,10 +141,44 @@ class _RewardBodyState extends State<RewardBody>
     return summary.catalog.where((v) => v.category == category).toList();
   }
 
+  void _goToMembershipTab() {
+    if (widget.onNavigateToMembershipTab != null) {
+      widget.onNavigateToMembershipTab!();
+      return;
+    }
+    Navigator.of(context).pushAndRemoveUntil(
+      buildSmoothRoute(
+        const MainScreen(initialIndex: MainScreen.tabMembership),
+      ),
+      (route) => false,
+    );
+  }
+
+  Future<void> _promptMembershipActivation() async {
+    final goToMembership = await CustomBottomSheet.show<bool>(
+      context,
+      type: BottomSheetType.info,
+      title: t(context, 'rewardMembershipRequiredTitle'),
+      subtitle: t(context, 'rewardMembershipRequiredDesc'),
+      secondaryButtonText: t(context, 'membershipCancelBtn'),
+      onSecondaryPressed: () => Navigator.of(context).pop(false),
+      primaryButtonText: t(context, 'rewardGoToMembershipBtn'),
+      onPrimaryPressed: () => Navigator.of(context).pop(true),
+    );
+    if (goToMembership == true && mounted) {
+      _goToMembershipTab();
+    }
+  }
+
   Future<void> _redeemVoucher(RewardVoucher voucher) async {
     final summary = _summary;
     if (_redeeming || summary == null) return;
     if (voucher.remainingQuota <= 0) return;
+
+    if (voucher.isMembershipExclusive && !summary.hasActiveMembership) {
+      await _promptMembershipActivation();
+      return;
+    }
 
     if (summary.pointsBalance < voucher.pointsCost) {
       final missing = voucher.pointsCost - summary.pointsBalance;
@@ -189,8 +234,14 @@ class _RewardBodyState extends State<RewardBody>
 
   Future<void> _openDetail(RewardVoucher voucher, {required bool isOwned}) async {
     final summary = _summary;
+    final membershipLocked =
+        !isOwned &&
+        summary != null &&
+        voucher.isMembershipExclusive &&
+        !summary.hasActiveMembership;
     final canRedeem =
         !isOwned &&
+        !membershipLocked &&
         summary != null &&
         voucher.remainingQuota > 0 &&
         summary.pointsBalance >= voucher.pointsCost;
@@ -201,7 +252,11 @@ class _RewardBodyState extends State<RewardBody>
           voucher: voucher,
           isOwned: isOwned,
           canRedeem: canRedeem,
-          onRedeem: isOwned ? null : () => _redeemVoucher(voucher),
+          requiresMembershipActivation: membershipLocked,
+          onActivateMembership: membershipLocked ? _goToMembershipTab : null,
+          onRedeem: (isOwned || membershipLocked)
+              ? null
+              : () => _redeemVoucher(voucher),
         ),
       ),
     );
@@ -688,7 +743,9 @@ class _RewardBodyState extends State<RewardBody>
             active: _mainSegmentIndex == 0,
             onTap: () => setState(() {
               _mainSegmentIndex = 0;
-              if (_subTabIndex > 1) _subTabIndex = 0;
+              if (_subTabIndex > 1 && !_showOwnedMembershipTab) {
+                _subTabIndex = 0;
+              }
             }),
           ),
         ),
@@ -737,7 +794,7 @@ class _RewardBodyState extends State<RewardBody>
   }
 
   Widget _buildSubCategoryTabs() {
-    final isRedeemMode = _mainSegmentIndex == 1;
+    final showMembershipTab = _mainSegmentIndex == 1 || _showOwnedMembershipTab;
     final items = <({IconData? icon, bool useCrown, String labelKey})>[
       (
         icon: Icons.confirmation_number_rounded,
@@ -749,7 +806,7 @@ class _RewardBodyState extends State<RewardBody>
         useCrown: false,
         labelKey: 'rewardSubTabShipping',
       ),
-      if (isRedeemMode)
+      if (showMembershipTab)
         (icon: null, useCrown: true, labelKey: 'rewardSubTabMembership'),
     ];
 

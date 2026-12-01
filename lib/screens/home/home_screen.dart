@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../config/feature_flags.dart';
 import '../../l10n/app_language.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../services/notification_service.dart';
@@ -1500,7 +1501,7 @@ class _HomeBodyState extends State<HomeBody>
       if (mounted) {
         _syncDailyTaskReminder();
       }
-      if (user != null) {
+      if (user != null && AppFeatureFlags.rewardEnabled) {
         await const RewardService().syncDailyTaskPoints(
           taskIndex: index,
           completed: _completedTasks.contains(index),

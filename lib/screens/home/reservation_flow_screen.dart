@@ -17,6 +17,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/feature_flags.dart';
 import '../../l10n/app_language.dart';
 import '../../services/notification_service.dart';
 import '../../services/reward_service.dart';
@@ -537,6 +538,10 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   }
 
   Future<void> _loadAvailableVouchers() async {
+    if (!AppFeatureFlags.anyLoyaltyFeatureEnabled &&
+        widget.initialVoucher == null) {
+      return;
+    }
     try {
       final summary = await widget.rewardService.fetchSummary();
       final usable = summary.ownedVouchers
@@ -3007,10 +3012,14 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        _fieldLabel(t(context, 'reservationVoucherReferralLabel')),
-        const SizedBox(height: 6),
-        _buildVoucherReferralField(),
+        if (AppFeatureFlags.anyLoyaltyFeatureEnabled ||
+            _selectedVoucher != null ||
+            _appliedReferralCode != null) ...[
+          const SizedBox(height: 16),
+          _fieldLabel(t(context, 'reservationVoucherReferralLabel')),
+          const SizedBox(height: 6),
+          _buildVoucherReferralField(),
+        ],
         const SizedBox(height: 18),
         _buildCompactOrderSummary(),
         const SizedBox(height: 12),
@@ -3167,15 +3176,16 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
             : t(context, 'reservationPaymentPlanDeposit'),
         _formatRupiah(_amountDue),
       ),
-      _compactSummaryLine(
-        t(context, 'reservationOrderDiscount'),
-        _appliedDiscountCode == null
-            ? '--'
-            : '$_appliedDiscountCode (-$_appliedDiscountPercent%)',
-        valuePrice: _discountAmount == 0
-            ? _formatRupiah(0)
-            : '- ${_formatRupiah(_discountAmount)}',
-      ),
+      if (AppFeatureFlags.anyLoyaltyFeatureEnabled || _discountAmount > 0)
+        _compactSummaryLine(
+          t(context, 'reservationOrderDiscount'),
+          _appliedDiscountCode == null
+              ? '--'
+              : '$_appliedDiscountCode (-$_appliedDiscountPercent%)',
+          valuePrice: _discountAmount == 0
+              ? _formatRupiah(0)
+              : '- ${_formatRupiah(_discountAmount)}',
+        ),
       _compactSummaryLine(
         t(context, 'reservationAmountDue'),
         _formatRupiah(_amountDue),

@@ -1028,6 +1028,11 @@ const _translations = {
     'rewardConfirmRedeemDesc':
         'Use {pts} points to redeem "{title}"?',
     'rewardRedeemSuccess': 'Successfully redeemed {title}! Added to My Vouchers.',
+    'rewardMembershipExclusiveBadge': 'VIP Only',
+    'rewardMembershipRequiredTitle': 'Membership Required',
+    'rewardMembershipRequiredDesc':
+        'This voucher is exclusive to Kedota Care VIP members. Activate Membership first in the Membership tab.',
+    'rewardGoToMembershipBtn': 'Activate Membership',
     // Point History screen
     'rewardPointHistoryBtn': 'Point History',
     'rewardPointHistoryTitle': 'Point History',
@@ -2263,6 +2268,11 @@ Device information, application activity logs, and usage data for security and s
         'Gunakan {pts} points untuk menukar "{title}"?',
     'rewardRedeemSuccess':
         'Berhasil menukar {title}! Voucher masuk ke Voucher Saya.',
+    'rewardMembershipExclusiveBadge': 'Khusus VIP',
+    'rewardMembershipRequiredTitle': 'Khusus Member VIP',
+    'rewardMembershipRequiredDesc':
+        'Voucher ini khusus pengguna Kedota Care VIP. Aktifkan membership terlebih dahulu di tab Membership untuk menukarnya.',
+    'rewardGoToMembershipBtn': 'Aktifkan Membership',
     // Point History screen
     'rewardPointHistoryBtn': 'Riwayat Poin',
     'rewardPointHistoryTitle': 'Riwayat Poin',

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kedotaapp/config/feature_flags.dart';
 import 'package:kedotaapp/l10n/app_language.dart';
 import 'package:kedotaapp/screens/home/history_screen.dart';
 import 'package:kedotaapp/screens/home/home_screen.dart';
@@ -53,9 +54,77 @@ void main() {
     child: MaterialApp(home: child),
   );
 
+  testWidgets(
+    'Release 1 defaults hide Membership and Reward tabs while preserving Beranda, Janji Temu, and Profil',
+    (tester) async {
+      AppFeatureFlags.resetTestOverrides();
+      useViewport(tester, const Size(1080, 2400), dpr: 2.0);
+
+      expect(AppFeatureFlags.membershipEnabled, isFalse);
+      expect(AppFeatureFlags.rewardEnabled, isFalse);
+
+      await tester.pumpWidget(wrap(const MainScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Beranda'), findsOneWidget);
+      expect(find.text('Janji Temu'), findsOneWidget);
+      expect(find.text('Profil'), findsOneWidget);
+      expect(find.text('Membership'), findsNothing);
+      expect(find.text('Reward'), findsNothing);
+      expect(find.byType(HomeBody), findsOneWidget);
+
+      await tester.tap(find.text('Janji Temu'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HistoryBody), findsOneWidget);
+
+      await tester.tap(find.text('Profil'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsBody), findsOneWidget);
+
+      await tester.pumpWidget(
+        wrap(
+          const MainScreen(
+            key: ValueKey('rel1-appt-init'),
+            initialIndex: MainScreen.tabAppointment,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(HistoryBody), findsOneWidget);
+
+      await tester.pumpWidget(
+        wrap(
+          const MainScreen(
+            key: ValueKey('rel1-profile-init'),
+            initialIndex: MainScreen.tabProfile,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsBody), findsOneWidget);
+
+      // Hidden initialIndex safely falls back to HomeBody.
+      await tester.pumpWidget(
+        wrap(
+          const MainScreen(
+            key: ValueKey('rel1-hidden-fallback'),
+            initialIndex: MainScreen.tabMembership,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeBody), findsOneWidget);
+    },
+  );
+
   testWidgets('MainScreen renders all 5 bottom navigation tabs and switches cleanly', (
     tester,
   ) async {
+    AppFeatureFlags.setTestOverrides(
+      membershipEnabled: true,
+      rewardEnabled: true,
+    );
+    addTearDown(AppFeatureFlags.resetTestOverrides);
     useViewport(tester, const Size(1080, 2400), dpr: 2.0);
 
     await tester.pumpWidget(wrap(const MainScreen()));
@@ -88,6 +157,11 @@ void main() {
   testWidgets('5-tab bottom bar renders cleanly on 360px phone with English labels', (
     tester,
   ) async {
+    AppFeatureFlags.setTestOverrides(
+      membershipEnabled: true,
+      rewardEnabled: true,
+    );
+    addTearDown(AppFeatureFlags.resetTestOverrides);
     useViewport(tester, const Size(360, 800));
     SharedPreferences.setMockInitialValues({'app_language': 'en'});
     await loadSavedLanguage();
@@ -493,6 +567,208 @@ void main() {
       expect(find.text('Maks. Potongan'), findsOneWidget);
       expect(find.text('Cara Menggunakan Voucher'), findsOneWidget);
       expect(find.text('Syarat & Ketentuan'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'RewardBody shows Membership tab in Voucher Saya for active members and displays redeemed membership voucher',
+    (tester) async {
+      useViewport(tester, const Size(420, 920));
+
+      var pointsBalance = 200;
+      var mbrQuota = 2;
+      final ownedVouchers = <Map<String, dynamic>>[];
+
+      final memberService = RewardService(
+        rpcOverride: (fnName, {params}) async {
+          if (fnName == 'get_reward_summary') {
+            return {
+              'points_balance': pointsBalance,
+              'completed_sessions': 2,
+              'tier': 'silver',
+              'next_tier': 'gold',
+              'sessions_to_next_tier': 3,
+              'tier_valid_until': '2027-01-10',
+              'has_active_membership': true,
+              'catalog': [
+                {
+                  'id': 'v-mem-50',
+                  'code': 'KDTMBR50',
+                  'category': 'membership',
+                  'discount_percent': 50,
+                  'max_discount_amount': 75000,
+                  'min_therapy_count': 1,
+                  'requires_membership': true,
+                  'valid_until': '2027-02-28',
+                  'points_cost': 150,
+                  'remaining_quota': mbrQuota,
+                },
+              ],
+              'owned_vouchers': List<Map<String, dynamic>>.from(ownedVouchers),
+            };
+          }
+          if (fnName == 'redeem_reward_voucher') {
+            expect(params?['p_voucher_id'], 'v-mem-50');
+            pointsBalance -= 150;
+            mbrQuota -= 1;
+            ownedVouchers.add({
+              'user_voucher_id': 'uv-mem-1',
+              'voucher_id': 'v-mem-50',
+              'code': 'KDTMBR50',
+              'category': 'membership',
+              'discount_percent': 50,
+              'max_discount_amount': 75000,
+              'min_therapy_count': 1,
+              'requires_membership': true,
+              'valid_until': '2027-02-28',
+              'points_cost': 150,
+              'status': 'active',
+            });
+            return {
+              'user_voucher_id': 'uv-mem-1',
+              'points_balance': pointsBalance,
+            };
+          }
+          return null;
+        },
+      );
+
+      await tester.pumpWidget(
+        wrap(Scaffold(body: RewardBody(rewardService: memberService))),
+      );
+      await tester.pumpAndSettle();
+
+      // Active member sees Membership sub-tab even inside Voucher Saya.
+      expect(find.text('Membership'), findsOneWidget);
+
+      // Switch to Penukaran Voucher -> Membership and redeem KDTMBR50.
+      await tester.tap(find.text('Penukaran Voucher'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Membership'));
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('Khusus VIP'), findsOneWidget);
+
+      await tester.tap(find.text('Tukar\n150 Point'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CustomBottomSheet),
+          matching: find.text('Tukar'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('50 points'), findsOneWidget);
+
+      // Switch back to Voucher Saya -> Membership tab displays KDTMBR50!
+      await tester.tap(find.text('Voucher Saya'));
+      await tester.pumpAndSettle();
+      expect(find.text('Membership'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('Pakai'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'RewardBody still displays membership-exclusive catalog vouchers to non-members and redirects to Membership tab',
+    (tester) async {
+      useViewport(tester, const Size(420, 920));
+
+      var redeemCalls = 0;
+      var redirectedToMembership = 0;
+
+      final nonMemberService = RewardService(
+        rpcOverride: (fnName, {params}) async {
+          if (fnName == 'get_reward_summary') {
+            return {
+              'points_balance': 300,
+              'completed_sessions': 0,
+              'tier': 'bronze',
+              'next_tier': 'silver',
+              'sessions_to_next_tier': 2,
+              'tier_valid_until': '2027-01-10',
+              'has_active_membership': false,
+              'catalog': [
+                {
+                  'id': 'v-vip-25',
+                  'code': 'KDTVIP_DISC25',
+                  'category': 'therapy',
+                  'discount_percent': 25,
+                  'max_discount_amount': 100000,
+                  'min_therapy_count': 1,
+                  'requires_membership': true,
+                  'valid_until': '2027-06-30',
+                  'points_cost': 120,
+                  'remaining_quota': 4,
+                },
+                {
+                  'id': 'v-mem-50',
+                  'code': 'KDTMBR50',
+                  'category': 'membership',
+                  'discount_percent': 50,
+                  'max_discount_amount': 75000,
+                  'min_therapy_count': 1,
+                  'requires_membership': true,
+                  'valid_until': '2027-02-28',
+                  'points_cost': 150,
+                  'remaining_quota': 2,
+                },
+              ],
+              'owned_vouchers': const [],
+            };
+          }
+          if (fnName == 'redeem_reward_voucher') {
+            redeemCalls += 1;
+          }
+          return null;
+        },
+      );
+
+      await tester.pumpWidget(
+        wrap(
+          Scaffold(
+            body: RewardBody(
+              rewardService: nonMemberService,
+              onNavigateToMembershipTab: () => redirectedToMembership += 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Non-member does NOT see Membership sub-tab inside Voucher Saya.
+      expect(find.text('Voucher Saya'), findsOneWidget);
+      expect(find.text('Membership'), findsNothing);
+
+      // Penukaran Voucher STILL shows VIP therapy + Membership vouchers with VIP badge.
+      await tester.tap(find.text('Penukaran Voucher'));
+      await tester.pumpAndSettle();
+      expect(find.text('25%'), findsOneWidget);
+      expect(find.text('Khusus VIP'), findsOneWidget);
+
+      await tester.tap(find.text('Tukar\n120 Point'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khusus Member VIP'), findsOneWidget);
+      await tester.tap(find.text('Aktifkan Membership'));
+      await tester.pumpAndSettle();
+
+      expect(redeemCalls, 0);
+      expect(redirectedToMembership, 1);
+
+      // Detail screen on Membership tab voucher also shows Aktifkan Membership CTA.
+      await tester.tap(find.text('Membership'));
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
+      await tester.tap(find.text('50%'));
+      await tester.pumpAndSettle();
+      expect(find.byType(VoucherDetailScreen), findsOneWidget);
+      expect(find.text('Aktifkan Membership'), findsOneWidget);
+
+      await tester.tap(find.text('Aktifkan Membership'));
+      await tester.pumpAndSettle();
+      expect(redeemCalls, 0);
+      expect(redirectedToMembership, 2);
+      expect(find.byType(VoucherDetailScreen), findsNothing);
     },
   );
 }

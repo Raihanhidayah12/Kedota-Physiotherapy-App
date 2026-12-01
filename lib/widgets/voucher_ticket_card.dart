@@ -169,6 +169,42 @@ class VoucherTicketCard extends StatelessWidget {
                             ).replaceFirst('{count}', '$remaining'),
                       style: const TextStyle(fontSize: 10.5, color: _ticketInk2),
                     ),
+                    if (!isOwnedMode && voucher.isMembershipExclusive) ...[
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _ticketMintPill,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.workspace_premium_rounded,
+                              size: 11,
+                              color: _ticketTeal,
+                            ),
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                t(context, 'rewardMembershipExclusiveBadge'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _ticketTeal,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

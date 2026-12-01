@@ -15,6 +15,7 @@ class RewardVoucher {
     required this.minTherapyCount,
     this.maxTherapyCount,
     this.customLabel,
+    this.requiresMembership = false,
     required this.validUntilIso,
     required this.pointsCost,
     this.remainingQuota = 0,
@@ -37,7 +38,12 @@ class RewardVoucher {
   final int minTherapyCount;
   final int? maxTherapyCount;
   final String? customLabel;
+  final bool requiresMembership;
   final String validUntilIso; // YYYY-MM-DD
+
+  /// True for vouchers restricted to active Kedota Care VIP members.
+  bool get isMembershipExclusive =>
+      requiresMembership || category == 'membership';
   final int pointsCost;
   final int remainingQuota;
   final String status;
@@ -75,6 +81,7 @@ class RewardVoucher {
       customLabel: (rawCustomLabel == null || rawCustomLabel.isEmpty)
           ? null
           : rawCustomLabel,
+      requiresMembership: json['requires_membership'] == true,
       validUntilIso: (json['valid_until'] ?? '').toString(),
       pointsCost: parseInt(json['points_cost']),
       remainingQuota: parseInt(json['remaining_quota']),
@@ -217,6 +224,7 @@ class RewardSummary {
     required this.nextTier,
     required this.sessionsToNextTier,
     required this.tierValidUntilIso,
+    this.hasActiveMembership = false,
     required this.catalog,
     required this.ownedVouchers,
   });
@@ -227,6 +235,7 @@ class RewardSummary {
   final String nextTier;
   final int sessionsToNextTier;
   final String tierValidUntilIso;
+  final bool hasActiveMembership;
   final List<RewardVoucher> catalog;
   final List<RewardVoucher> ownedVouchers;
 
@@ -241,6 +250,7 @@ class RewardSummary {
       nextTier: (json['next_tier'] ?? 'silver').toString(),
       sessionsToNextTier: RewardVoucher.parseInt(json['sessions_to_next_tier']),
       tierValidUntilIso: (json['tier_valid_until'] ?? '2027-01-10').toString(),
+      hasActiveMembership: json['has_active_membership'] == true,
       catalog: rawCatalog
           .map((e) => RewardVoucher.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),

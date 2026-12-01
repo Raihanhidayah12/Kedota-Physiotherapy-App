@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../config/feature_flags.dart';
 import '../../l10n/app_language.dart';
 import '../../services/notification_service.dart';
 import '../../services/supabase_auth_service.dart';
@@ -46,10 +47,13 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex.clamp(
+    final requested = widget.initialIndex.clamp(
       MainScreen.tabHome,
       MainScreen.tabProfile,
     );
+    _currentIndex = _tabs.any((tab) => tab.id == requested)
+        ? requested
+        : MainScreen.tabHome;
     appLanguageNotifier.addListener(_handleLanguageChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestNotificationPermission();
@@ -336,22 +340,32 @@ class _MainScreenState extends State<MainScreen> {
   static const _teal = Color(0xFF00A79D);
   static const _grey = Color(0xFFB0BEC5);
 
-  List<({IconData? icon, bool useCrown, String labelKey})> get _tabs => const [
-    (icon: Icons.home_rounded, useCrown: false, labelKey: 'tabBeranda'),
-    (icon: null, useCrown: true, labelKey: 'tabMembership'),
-    (
+  List<_TabSpec> get _tabs => [
+    const _TabSpec(
+      id: MainScreen.tabHome,
+      icon: Icons.home_rounded,
+      labelKey: 'tabBeranda',
+    ),
+    if (AppFeatureFlags.membershipEnabled)
+      const _TabSpec(
+        id: MainScreen.tabMembership,
+        useCrown: true,
+        labelKey: 'tabMembership',
+      ),
+    const _TabSpec(
+      id: MainScreen.tabAppointment,
       icon: Icons.edit_calendar_rounded,
-      useCrown: false,
       labelKey: 'tabJanjiTemu',
     ),
-    (
-      icon: Icons.workspace_premium_rounded,
-      useCrown: false,
-      labelKey: 'tabReward',
-    ),
-    (
+    if (AppFeatureFlags.rewardEnabled)
+      const _TabSpec(
+        id: MainScreen.tabReward,
+        icon: Icons.workspace_premium_rounded,
+        labelKey: 'tabReward',
+      ),
+    const _TabSpec(
+      id: MainScreen.tabProfile,
       icon: Icons.account_circle_rounded,
-      useCrown: false,
       labelKey: 'tabProfil',
     ),
   ];
@@ -514,7 +528,10 @@ class _MainScreenState extends State<MainScreen> {
       MainScreen.tabAppointment => HistoryBody(
         initialFilterIndex: widget.initialHistoryFilter,
       ),
-      MainScreen.tabReward => const RewardBody(),
+      MainScreen.tabReward => RewardBody(
+        onNavigateToMembershipTab: () =>
+            setState(() => _currentIndex = MainScreen.tabMembership),
+      ),
       _ => const SettingsBody(),
     };
     return _AnimatedTab(key: ValueKey(_currentIndex), child: child);
@@ -544,13 +561,12 @@ class _MainScreenState extends State<MainScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Row(
-              children: List.generate(_tabs.length, (i) {
-                final tab = _tabs[i];
-                final active = i == _currentIndex;
+              children: _tabs.map((tab) {
+                final active = tab.id == _currentIndex;
                 final color = active ? _teal : _grey;
                 return Expanded(
                   child: GestureDetector(
-                    onTap: () => setState(() => _currentIndex = i),
+                    onTap: () => setState(() => _currentIndex = tab.id),
                     behavior: HitTestBehavior.opaque,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -594,13 +610,27 @@ class _MainScreenState extends State<MainScreen> {
                     ),
                   ),
                 );
-              }),
+              }).toList(),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _TabSpec {
+  const _TabSpec({
+    required this.id,
+    this.icon,
+    this.useCrown = false,
+    required this.labelKey,
+  });
+
+  final int id;
+  final IconData? icon;
+  final bool useCrown;
+  final String labelKey;
 }
 
 // ── Wrapper animasi tab ───────────────────────────────────────────────────────

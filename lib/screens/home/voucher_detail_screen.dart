@@ -24,12 +24,16 @@ class VoucherDetailScreen extends StatefulWidget {
     required this.voucher,
     required this.isOwned,
     this.canRedeem = false,
+    this.requiresMembershipActivation = false,
+    this.onActivateMembership,
     this.onRedeem,
   });
 
   final RewardVoucher voucher;
   final bool isOwned;
   final bool canRedeem;
+  final bool requiresMembershipActivation;
+  final VoidCallback? onActivateMembership;
   final Future<void> Function()? onRedeem;
 
   @override
@@ -253,7 +257,9 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen>
                   ],
                 ),
               ),
-            ] else if (widget.onRedeem != null) ...[
+            ] else if (widget.onRedeem != null ||
+                (widget.requiresMembershipActivation &&
+                    widget.onActivateMembership != null)) ...[
               StaggeredReveal(
                 controller: _animCtrl,
                 index: 4,
@@ -262,12 +268,22 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen>
                   child: SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: widget.canRedeem
-                          ? () async {
-                              await widget.onRedeem!();
-                              if (context.mounted) Navigator.of(context).pop();
-                            }
-                          : null,
+                      onPressed: widget.requiresMembershipActivation
+                          ? (voucher.remainingQuota > 0 &&
+                                    widget.onActivateMembership != null
+                                ? () {
+                                    Navigator.of(context).pop();
+                                    widget.onActivateMembership!();
+                                  }
+                                : null)
+                          : (widget.canRedeem && widget.onRedeem != null
+                                ? () async {
+                                    await widget.onRedeem!();
+                                    if (context.mounted) {
+                                      Navigator.of(context).pop();
+                                    }
+                                  }
+                                : null),
                       style: FilledButton.styleFrom(
                         backgroundColor: _teal,
                         disabledBackgroundColor: const Color(0xFFE5EEEE),
@@ -284,9 +300,11 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen>
                         ),
                       ),
                       child: Text(
-                        t(context, 'rewardRedeemActionMultiline')
-                            .replaceFirst('\n', ' ')
-                            .replaceFirst('{pts}', '${voucher.pointsCost}'),
+                        widget.requiresMembershipActivation
+                            ? t(context, 'rewardGoToMembershipBtn')
+                            : t(context, 'rewardRedeemActionMultiline')
+                                .replaceFirst('\n', ' ')
+                                .replaceFirst('{pts}', '${voucher.pointsCost}'),
                       ),
                     ),
                   ),
