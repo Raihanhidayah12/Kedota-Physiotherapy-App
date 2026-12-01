@@ -2,22 +2,22 @@ import 'package:flutter/foundation.dart';
 
 /// Central feature toggles for staged app releases.
 ///
-/// Release 1 (`v1.0.0`) hides Membership, Reward, and loyalty voucher surfaces
-/// (`false` by default), keeping Beranda, Janji Temu, and Profil clean while
-/// preserving all Release 2 implementation intact for toggling back on later
-/// via `--dart-define=ENABLE_MEMBERSHIP=true --dart-define=ENABLE_REWARD=true`
-/// or flipping defaults here.
+/// Current active build (`v2.0.0`) enables Membership, Reward, and loyalty
+/// voucher surfaces by default (`true`) so `flutter run` and default builds
+/// launch the complete app. Build Release 1 (`v1.0.0` without Membership &
+/// Reward) via:
+/// `--build-name=1.0.0 --build-number=1 --dart-define=ENABLE_MEMBERSHIP=false --dart-define=ENABLE_REWARD=false`.
 class AppFeatureFlags {
   AppFeatureFlags._();
 
   static const bool defaultMembershipEnabled = bool.fromEnvironment(
     'ENABLE_MEMBERSHIP',
-    defaultValue: false,
+    defaultValue: true,
   );
 
   static const bool defaultRewardEnabled = bool.fromEnvironment(
     'ENABLE_REWARD',
-    defaultValue: false,
+    defaultValue: true,
   );
 
   static bool? _testMembershipEnabled;

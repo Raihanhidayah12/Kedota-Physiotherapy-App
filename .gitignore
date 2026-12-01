@@ -49,8 +49,9 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Supabase CLI local state (created by `supabase link`)
+# Supabase CLI local state & database migrations (never commit)
 supabase/.temp/
+supabase/migrations/
 
 # Android release signing credentials (never commit)
 /android/key.properties

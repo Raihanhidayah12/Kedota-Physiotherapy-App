@@ -55,9 +55,13 @@ void main() {
   );
 
   testWidgets(
-    'Release 1 defaults hide Membership and Reward tabs while preserving Beranda, Janji Temu, and Profil',
+    'Release 1 toggles hide Membership and Reward tabs while preserving Beranda, Janji Temu, and Profil',
     (tester) async {
-      AppFeatureFlags.resetTestOverrides();
+      AppFeatureFlags.setTestOverrides(
+        membershipEnabled: false,
+        rewardEnabled: false,
+      );
+      addTearDown(AppFeatureFlags.resetTestOverrides);
       useViewport(tester, const Size(1080, 2400), dpr: 2.0);
 
       expect(AppFeatureFlags.membershipEnabled, isFalse);
@@ -120,11 +124,9 @@ void main() {
   testWidgets('MainScreen renders all 5 bottom navigation tabs and switches cleanly', (
     tester,
   ) async {
-    AppFeatureFlags.setTestOverrides(
-      membershipEnabled: true,
-      rewardEnabled: true,
-    );
-    addTearDown(AppFeatureFlags.resetTestOverrides);
+    AppFeatureFlags.resetTestOverrides();
+    expect(AppFeatureFlags.membershipEnabled, isTrue);
+    expect(AppFeatureFlags.rewardEnabled, isTrue);
     useViewport(tester, const Size(1080, 2400), dpr: 2.0);
 
     await tester.pumpWidget(wrap(const MainScreen()));

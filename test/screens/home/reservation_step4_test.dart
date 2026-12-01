@@ -30,11 +30,7 @@ void main() {
   testWidgets(
     'Reservation Step 4 renders Pilih Sesi & Pembayaran, owned Voucher/Referral dialog, and Other Payment Methods',
     (tester) async {
-      AppFeatureFlags.setTestOverrides(
-        membershipEnabled: true,
-        rewardEnabled: true,
-      );
-      addTearDown(AppFeatureFlags.resetTestOverrides);
+      AppFeatureFlags.resetTestOverrides();
       tester.view.physicalSize = const Size(420, 920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -326,7 +322,11 @@ void main() {
   testWidgets(
     'Reservation Step 4 hides Voucher/Referral and zero Discount line when Release 1 toggles are disabled',
     (tester) async {
-      AppFeatureFlags.resetTestOverrides();
+      AppFeatureFlags.setTestOverrides(
+        membershipEnabled: false,
+        rewardEnabled: false,
+      );
+      addTearDown(AppFeatureFlags.resetTestOverrides);
       tester.view.physicalSize = const Size(420, 920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
