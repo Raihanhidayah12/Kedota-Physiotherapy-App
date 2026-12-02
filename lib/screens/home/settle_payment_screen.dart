@@ -4,9 +4,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_language.dart';
+import '../../services/midtrans_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../utils/app_snackbar.dart';
@@ -31,10 +34,13 @@ class SettlePaymentScreen extends StatefulWidget {
 class _SettlePaymentScreenState extends State<SettlePaymentScreen>
     with SingleTickerProviderStateMixin {
   final _service = SupabaseAuthService();
+  final _midtransService = MidtransService();
   String _method = 'qris';
   bool _saving = false;
   bool _showInstructions = false;
   bool _paymentCompleted = false;
+  MidtransChargeResult? _midtransCharge;
+  Timer? _midtransPollTimer;
   int _successCountdown = 3;
   Timer? _successTimer;
   late final AnimationController _successAnimationController;
@@ -99,7 +105,42 @@ class _SettlePaymentScreenState extends State<SettlePaymentScreen>
     return '${t(context, 'currencyPrefix')} ${groups.join('.')}';
   }
 
+  Future<void> _prepareInstructions() async {
+    if (_method != 'cash' && widget.appointment.amountDue > 0) {
+      setState(() => _saving = true);
+      final charge = await _midtransService.createTransaction(
+        referenceType: 'settlement',
+        referenceId: widget.appointment.id,
+        paymentMethod: _method,
+        grossAmount: widget.appointment.amountDue,
+        customerName: widget.appointment.patientName,
+        customerEmail: _service.client.auth.currentUser?.email,
+        itemName: 'Pelunasan ${widget.appointment.serviceType}',
+      );
+      if (!mounted) return;
+      _midtransCharge = charge.created ? charge : null;
+      if (charge.created && charge.orderId != null) {
+        _midtransPollTimer?.cancel();
+        _midtransPollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+          final status = await _midtransService.checkStatus(charge.orderId!);
+          if (!mounted || status == null) return;
+          if (status.paid) {
+            _midtransPollTimer?.cancel();
+            await _settle();
+          }
+        });
+      }
+      setState(() {
+        _saving = false;
+        _showInstructions = true;
+      });
+    } else {
+      setState(() => _showInstructions = true);
+    }
+  }
+
   Future<void> _settle() async {
+    _midtransPollTimer?.cancel();
     final successTitle = t(context, 'paymentSuccessTitle');
     final successBody = t(context, 'paymentSuccessDesc')
         .replaceFirst('{date}', widget.appointment.date)
@@ -171,6 +212,7 @@ class _SettlePaymentScreenState extends State<SettlePaymentScreen>
   @override
   void dispose() {
     _successTimer?.cancel();
+    _midtransPollTimer?.cancel();
     _successAnimationController.dispose();
     _cardNameController.dispose();
     _cardNumberController.dispose();
@@ -248,11 +290,22 @@ class _SettlePaymentScreenState extends State<SettlePaymentScreen>
                   child: ElevatedButton(
                     onPressed: _saving
                         ? null
-                        : () {
+                        : () async {
                             if (!_showInstructions) {
-                              setState(() => _showInstructions = true);
+                              await _prepareInstructions();
                             } else {
-                              _settle();
+                              final externalUrl =
+                                  _midtransCharge?.deeplinkUrl ??
+                                  _midtransCharge?.snapRedirectUrl;
+                              if (_midtransCharge?.created == true &&
+                                  externalUrl != null) {
+                                await launchUrl(
+                                  Uri.parse(externalUrl),
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              } else {
+                                await _settle();
+                              }
                             }
                           },
                     style: ElevatedButton.styleFrom(
@@ -719,15 +772,22 @@ class _SettlePaymentScreenState extends State<SettlePaymentScreen>
       const SizedBox(height: 14),
       Center(
         child: Container(
-          width: 170,
-          height: 170,
+          width: 190,
+          height: 190,
           color: Colors.white,
           padding: const EdgeInsets.all(10),
-          child: const Icon(
-            Icons.qr_code_2_rounded,
-            size: 145,
-            color: Colors.black,
-          ),
+          child: (_midtransCharge?.qrString?.isNotEmpty ?? false)
+              ? QrImageView(
+                  data: _midtransCharge!.qrString!,
+                  version: QrVersions.auto,
+                  size: 170,
+                  backgroundColor: Colors.white,
+                )
+              : const Icon(
+                  Icons.qr_code_2_rounded,
+                  size: 145,
+                  color: Colors.black,
+                ),
         ),
       ),
       const SizedBox(height: 12),
@@ -756,10 +816,12 @@ class _SettlePaymentScreenState extends State<SettlePaymentScreen>
       const SizedBox(height: 5),
       Row(
         children: [
-          const Expanded(
+          Expanded(
             child: Text(
-              '8808 1234 5678 9012',
-              style: TextStyle(
+              (_midtransCharge?.vaNumber?.isNotEmpty ?? false)
+                  ? _midtransCharge!.vaNumber!
+                  : '8808 1234 5678 9012',
+              style: const TextStyle(
                 color: _teal,
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
@@ -767,7 +829,11 @@ class _SettlePaymentScreenState extends State<SettlePaymentScreen>
             ),
           ),
           IconButton(
-            onPressed: () => _copyValue('8808123456789012'),
+            onPressed: () => _copyValue(
+              (_midtransCharge?.vaNumber?.isNotEmpty ?? false)
+                  ? _midtransCharge!.vaNumber!.replaceAll(' ', '')
+                  : '8808123456789012',
+            ),
             icon: const Icon(Icons.copy_rounded, color: _teal),
           ),
         ],

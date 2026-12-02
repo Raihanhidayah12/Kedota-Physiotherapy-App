@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../l10n/app_language.dart';
+import '../../services/otp_service.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../widgets/custom_bottom_sheet.dart';
 import 'pin_verification_screen.dart';
@@ -59,6 +60,7 @@ class OtpVerificationScreen extends StatefulWidget {
   final String? targetEmail;
   final bool showStepIndicator;
   final int activeStep;
+  final OtpService? otpService;
 
   const OtpVerificationScreen({
     super.key,
@@ -69,6 +71,7 @@ class OtpVerificationScreen extends StatefulWidget {
     this.targetEmail,
     this.showStepIndicator = false,
     this.activeStep = 2,
+    this.otpService,
   });
 
   @override
@@ -86,6 +89,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
   bool _isClearingForError = false;
 
   static const _validDummyOtps = {'1234', '5555', '0000', '9999'};
+  late final OtpService _otpService = widget.otpService ?? OtpService();
+  bool _sendingOtp = false;
+  bool? _providerConfigured;
 
   Widget _buildStepIndicator(int activeStep) {
     return Row(
@@ -110,6 +116,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startTimer();
+    unawaited(_dispatchOtp(channel: OtpChannel.auto, showFeedback: false));
     _otpController.addListener(_checkOtpComplete);
     _focusNode.addListener(() {
       if (mounted) setState(() {});
@@ -255,9 +262,56 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
     );
   }
 
+  Future<void> _dispatchOtp({
+    required OtpChannel channel,
+    bool showFeedback = true,
+  }) async {
+    if (_sendingOtp) return;
+    _sendingOtp = true;
+    try {
+      final res = await _otpService.sendOtp(
+        phone: widget.phoneNumber,
+        channel: channel,
+        purpose: 'login',
+      );
+      _providerConfigured = res.providerConfigured;
+      if (!mounted || !showFeedback) return;
+      _startTimer();
+      final sentViaSms = res.channel == 'sms' || channel == OtpChannel.sms;
+      CustomBottomSheet.show(
+        context,
+        type: res.sent || !res.providerConfigured
+            ? BottomSheetType.success
+            : BottomSheetType.error,
+        title: t(context, 'otpSentTitle'),
+        subtitle: sentViaSms ? t(context, 'otpResentSms') : t(context, 'otpResent'),
+        singleButtonText: t(context, 'close'),
+        onSinglePressed: () => Navigator.of(context).pop(),
+      );
+    } finally {
+      _sendingOtp = false;
+    }
+  }
+
   Future<void> _verifyOtp() async {
     final otp = _otpController.text.trim();
-    if (_validDummyOtps.contains(otp)) {
+    final bool isVerified;
+    if (_providerConfigured == false) {
+      isVerified = _validDummyOtps.contains(otp);
+    } else {
+      final verifyResult = await _otpService.verifyOtp(
+        phone: widget.phoneNumber,
+        code: otp,
+        purpose: 'login',
+      );
+      _providerConfigured = verifyResult.providerConfigured;
+      if (!mounted) return;
+      isVerified =
+          verifyResult.verified ||
+          (!verifyResult.providerConfigured && _validDummyOtps.contains(otp));
+    }
+
+    if (isVerified) {
       if (widget.onVerified != null) {
         widget.onVerified!.call();
       } else {
@@ -621,18 +675,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
                                     ),
                                   ] else ...[
                                     TextButton(
-                                      onPressed: () {
-                                        _startTimer();
-                                        CustomBottomSheet.show(
-                                          context,
-                                          type: BottomSheetType.success,
-                                          title: t(context, 'otpSentTitle'),
-                                          subtitle: t(context, 'otpResent'),
-                                          singleButtonText: t(context, 'close'),
-                                          onSinglePressed: () =>
-                                              Navigator.of(context).pop(),
-                                        );
-                                      },
+                                      onPressed: () => _dispatchOtp(
+                                        channel: OtpChannel.whatsapp,
+                                      ),
                                       style: TextButton.styleFrom(
                                         foregroundColor: const Color(
                                           0xFF00A79D,
@@ -644,6 +689,24 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
                                           fontSize: 13,
                                           fontWeight: FontWeight.w700,
                                           color: Color(0xFF00A79D),
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => _dispatchOtp(
+                                        channel: OtpChannel.sms,
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: const Color(
+                                          0xFF475569,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        t(context, 'resendOtpSms'),
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF475569),
                                         ),
                                       ),
                                     ),

@@ -176,13 +176,10 @@ class PrivacyScreen extends StatelessWidget {
   );
 }
 
+const _legalDocumentLastUpdated = '03/12/2026';
+
 String _lastUpdatedLabel(BuildContext context) {
-  final now = DateTime.now();
-  final date =
-      '${now.day.toString().padLeft(2, '0')}/'
-      '${now.month.toString().padLeft(2, '0')}/'
-      '${now.year}';
-  return t(context, 'lastUpdated').replaceFirst('{date}', date);
+  return t(context, 'lastUpdated').replaceFirst('{date}', _legalDocumentLastUpdated);
 }
 
 class _ArticleScreen extends StatelessWidget {

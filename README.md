@@ -7,12 +7,12 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 ## Status Saat Ini
 
 - Framework: Flutter dengan Dart SDK `^3.12.2` (`version: 2.0.0+2`, dual-release feature toggle via `AppFeatureFlags`)
-- Backend: Supabase Auth, PostgreSQL, Storage, REST API, RPC, dan Edge Functions (`update-pin`, `client-error-log`, `ai-chat`)
+- Backend: Supabase Auth, PostgreSQL, Storage, REST API, RPC, dan 9 Edge Functions (`update-pin`, `client-error-log`, `ai-chat`, `delete-account`, `send-otp`, `verify-otp`, `midtrans-create-transaction`, `midtrans-webhook`, `midtrans-status`)
 - Bahasa UI: Bahasa Indonesia (default) dan English melalui kamus terpusat di `lib/l10n/app_language.dart`
 - Peta & Geocoding: `flutter_map` (Google Maps → Geoapify → OpenStreetMap tiles & geocoding dengan fallback otomatis)
-- Pembayaran: alur UI 4 tahap, voucher & referral, membership VIP, dan RPC pelunasan tersedia; payment gateway masih demo
+- OTP & Pembayaran: Infrastruktur server **WhatsApp OTP** (utama) + **SMS OTP resmi** (fallback) via `send-otp`/`verify-otp`, serta **Midtrans** (Core API QRIS/e-Wallet/VA & Snap) via `midtrans-*` sudah terpasang dan live; aplikasi otomatis menjaga **fallback mode demo lokal** selama API key/secret provider produksi belum diisi di Supabase Secrets
 - Environment: URL dan anon key Supabase dibaca dari file `.env` (dibundel sebagai asset)
-- Pengujian: unit/widget, benchmark performa, dan responsive sweep (`138` test lokal pada `26` file lulus via `flutter test -j 1`); selalu jalankan `flutter test -j 1` pada checkout terkini untuk verifikasi
+- Pengujian: unit/widget, benchmark performa, dan responsive sweep (`146` test lokal pada `28` file lulus via `flutter test -j 1`); selalu jalankan `flutter test -j 1` pada checkout terkini untuk verifikasi
 
 ---
 
@@ -25,25 +25,25 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 | 🚀 Onboarding Screen | 🟢 Selesai | Tampil sekali saat pertama buka, 3 slide interaktif (`SharedPreferences`) |
 | 🔑 Sign In via Nomor HP | 🟢 Selesai | OTP (Auto-copy & clipboard paste) → PIN → Home Screen |
 | 📝 Registrasi via Nomor HP | 🟢 Selesai | OTP → Lengkapi Profil (Form ringkas tanpa field email + Checkbox S&K) → Buat PIN → Account Created Screen |
-| 🌐 Google Sign-In | 🟢 Selesai | OAuth Google → Picker Akun → Lengkapi Profil (Form ringkas tanpa field HP + Checkbox S&K) / Direct PIN → Home |
-| 🍎 Apple Sign-In | 🟡 Perlu konfigurasi provider | OAuth melalui Supabase; perlu credential dan konfigurasi Apple Developer untuk production |
-| 📩 OTP Verifikasi | 🟡 Mode demo | OTP lokal 4 digit: `1234`, `5555`, `0000`, `9999`; dukungan auto-copy & copy-paste clipboard |
-| 📡 OTP Production (Plan) | 🔵 Siap Migrasi | Endpoint `/auth/otp` & `/auth/verify` disiapkan di Swagger |
+| 🌐 Google Sign-In | 🟢 Selesai | OAuth Google → Picker Akun → Lengkapi Profil / Direct PIN → Home (`GOOGLE_IOS_CLIENT_ID` opsional untuk native iOS, fallback web OAuth) |
+| 🍎 Apple Sign-In | 🟡 Perlu konfigurasi provider | OAuth melalui Supabase; perlu credential Apple Developer untuk production |
+| 📩 OTP Verifikasi | 🟡 Siap API Key (Demo Fallback Aktif) | Server-side `send-otp`/`verify-otp` (WhatsApp utama + SMS resmi fallback + demo reviewer); fallback OTP demo lokal saat secret belum diisi |
+| 📡 OTP Production | 🟢 Live Edge Functions | `send-otp` & `verify-otp` live dengan hash SHA-256 (`otp_codes`), rate limit 45s / 5 req per 15m, menunggu secret provider WA/SMS |
 | 🔓 Lupa PIN | 🟢 Selesai | OTP → Verifikasi Tanggal Lahir → PIN Baru → PIN Reset Success |
 | 🔑 Ganti PIN (Settings) | 🟢 Selesai | Verifikasi PIN Lama → Input PIN Baru → Konfirmasi PIN Baru (Rate limit 3x) |
 | 👤 Edit Profil | 🟢 Selesai | Ubah Nama, TTL, Gender, Upload/Hapus Foto Profil Supabase Storage |
 | 👁️ Privasi Nomor HP | 🟢 Selesai | Default hidden (`+628••••9436`) + Eye Icon toggle di Settings & Edit Profile |
 | 🔔 Preferensi & Push Notifikasi | 🟢 Selesai | 14 skenario push notifikasi komprehensif (jadwal, pembayaran, pelacakan terapis, ulasan, keamanan akun, follow-up, rotasi 7 tips edukasi) + deep-link |
 | 🕒 Urutan & Waktu Notifikasi | 🟢 Selesai | Notifikasi terbaru tampil paling atas dengan waktu relatif |
-| ⚙️ Settings & Akun | 🟢 Selesai | Pengaturan profil, preferensi, keamanan, dukungan, dan logout |
-| 🛡️ Rate Limiting | 🟢 Selesai | PIN salah 3x → kunci 5 menit + push alert keamanan, OTP salah 3x → cooldown 30 detik |
+| ⚙️ Settings & Akun | 🟢 Selesai | Pengaturan profil, preferensi, keamanan, dukungan, logout, dan Hapus Akun permanen |
+| 🛡️ Rate Limiting | 🟢 Selesai | PIN salah 3x → kunci 5 menit + push alert keamanan, OTP salah 3x → cooldown 30 detik (server 45s / 5 req 15m) |
 | 📴 Deteksi Internet & Server Down | 🟢 Selesai | Dual-probe cerdas membedakan offline jaringan (`NoInternetScreen`) vs backend mati (`ServerDownScreen`); pelaporan 5xx instan |
 | 🕶️ Privasi App Switcher | 🟢 Selesai | Konten aplikasi ditutup saat masuk app switcher pada Android dan iOS |
 | 💤 Dormant Account | 🟢 Selesai | Deteksi akun >60 hari tidak aktif → verifikasi via email |
 | 🎨 UI & Layout Stability | 🟢 Selesai | Teruji lintas ukuran layar (`320x568`, `360x640 @ 1.3x`, `640x360` landscape, `800x1100` tablet) |
-| ⚡ Edge Functions | 🟢 Selesai | `update-pin`, `client-error-log`, dan `ai-chat` (Deno runtime) |
+| ⚡ Edge Functions | 🟢 Selesai | 9 fungsi aktif: `update-pin`, `client-error-log`, `ai-chat`, `delete-account`, `send-otp`, `verify-otp`, `midtrans-create-transaction`, `midtrans-webhook`, `midtrans-status` |
 | 📊 HTTP 5xx Error Logging | 🟢 Teruji | Log 5xx disimpan ke tabel `error_logs` pada Supabase |
-| 📑 Legal Documents UI | 🟢 Selesai | Syarat & Ketentuan dan Kebijakan Privasi menggunakan accordion |
+| 📑 Legal Documents UI | 🟢 Selesai | Syarat & Ketentuan & Kebijakan Privasi terfinalisasi (`Kedota Physiotherapy`, `info@kedota.com`) dengan UI accordion |
 | 🏠 Home & Main Navigation (`AppFeatureFlags`) | 🟢 Selesai | Bottom nav 5 tab di `v2.0.0` (default) atau 3 tab tanpa Membership/Reward di `v1.0.0` (`ENABLE_MEMBERSHIP`/`ENABLE_REWARD=false`) |
 | 👑 Membership (`Kedota Care VIP`) | 🟢 Selesai | Paket 60 hari (`Rp399.000` + PPN 11%), siklus benefit bulanan otomatis & expiry voucher benefit saat masa aktif habis |
 | 🎁 Reward, Voucher & Riwayat Poin | 🟢 Selesai | Tier (Bronze–Platinum), `+50` poin/sesi selesai, `+10` poin/tugas harian, **Voucher Saya** (sub-tab Membership VIP), preview katalog VIP (redirect non-member), dan Riwayat Poin |
@@ -53,7 +53,7 @@ Kedota adalah aplikasi pasien untuk mengelola akun, membuat janji terapi, memant
 | 🔄 Ubah Kontak (HP/Email) | 🟢 Selesai | Ubah nomor HP atau email via OTP, masing-masing maks 1x/hari; tidak bisa mengubah keduanya di hari yang sama; email wajib terverifikasi sebelum bisa diubah |
 | 📧 Email Verification | 🟢 Selesai | Verifikasi email ditampilkan sebagai peringatan di profil; pengiriman OTP via Gmail SMTP produksi |
 | 🔄 Reschedule | 🟢 Selesai | Screen modern untuk ubah tanggal/jam, validasi slot, dan reminder baru |
-| 💳 DP & Pelunasan | 🟢 Selesai (Demo Gateway) | Card appointment tampilkan 2 tombol (Lihat Detail + Lunaskan) saat DP belum lunas |
+| 💳 DP & Pelunasan | 🟢 Siap API Key (Demo Fallback Aktif) | Integrasi Midtrans (`midtrans-create-transaction`/`midtrans-status`/`midtrans-webhook`) + QRIS `qr_flutter`; otomatis pakai mode demo lokal bila `MIDTRANS_SERVER_KEY` belum diset |
 | 🧾 Identitas Pasien & Booking | 🟢 Selesai | `medical_code` format `KDT-` + 12 karakter; `booking_code` format `EMR-` |
 | ⏱️ Auto Expire | 🟢 Selesai | Janji `expired` 15 menit setelah waktu mulai |
 | 🔒 Proteksi Slot | 🟢 Selesai | Unique index mencegah dua janji aktif di slot yang sama |
@@ -133,7 +133,7 @@ Sign In → Continue with Google → PIN Verification → Home Screen
 - **Ganti PIN**: Verifikasi lama → PIN baru → Konfirmasi (Rate limit 3x).
 - **Preferensi Notifikasi**: Push, reminder jadwal, dan promo penawaran.
 - **Logout dan biometric**: Preferensi biometric dan PIN lokal akun yang logout dihapus dari device. Penguncian ketika aplikasi masuk background tidak menghapus preferensi.
-- **Hapus akun**: Tidak tersedia sebagai fitur/menu di versi aplikasi saat ini.
+- **Hapus akun**: Tersedia langsung pada menu **Settings** (`Hapus Akun` / `Delete Account`) dengan dialog konfirmasi permanen, pembersihan foto profil di bucket `profile-photos`, dan penghapusan user melalui Edge Function `delete-account` (`auth.admin.deleteUser` dengan cascade database).
 
 ### 4a. 🏠 Beranda & Pengingat Kelengkapan Profil
 
@@ -246,11 +246,13 @@ Screen limit OTP, PIN, dan verifikasi tanggal lahir memakai ilustrasi error bers
 
 ### 8a. 🍎 Dukungan iOS
 
-- Target iOS tersedia dengan minimum deployment iOS 13.0.
-- `Info.plist` menjelaskan izin kamera, lokasi saat aplikasi digunakan, dan Face ID.
+- Target iOS tersedia dengan minimum deployment iOS 13.0 dan `ios/Podfile` CocoaPods (`permission_handler_apple` macros untuk `PERMISSION_CAMERA=1`, `PERMISSION_PHOTOS=1`, `PERMISSION_LOCATION_WHENINUSE=1`, `PERMISSION_NOTIFICATIONS=1`, dan `0` untuk izin yang tidak dipakai).
+- `ios/Runner/PrivacyInfo.xcprivacy` (Privacy Manifest) terdaftar pada `project.pbxproj` (`NSPrivacyTracking=false`, reason code `CA92.1`, `C617.1`, `35F9.1`, `E174.1`).
+- `Info.plist` menjelaskan izin kamera, galeri foto (`NSPhotoLibraryUsageDescription`), lokasi saat digunakan, Face ID, mode full-screen & portrait-only iPad (`UIRequiresFullScreen=true`).
+- Google Sign-In di iOS memakai `GOOGLE_IOS_CLIENT_ID` opsional dari `.env`; jika kosong, otomatis menggunakan web OAuth Supabase agar tidak crash.
 - `SceneDelegate` memasang privacy cover saat aplikasi berpindah ke app switcher.
 - `file_saver` menyediakan penyimpanan file untuk iOS; aksi simpan QR menggunakan dialog/pemilih file native.
-- Build dan pengujian di iPhone atau simulator belum diverifikasi. Build iOS memerlukan macOS dan Xcode.
+- Build dan pengujian di iPhone atau simulator belum diverifikasi di workspace Windows ini (memerlukan macOS dan Xcode).
 
 ---
 
@@ -389,7 +391,7 @@ Notifikasi nomor 14 tidak lagi menggunakan satu pesan statis, melainkan berganti
 ### 13. 📑 Syarat, Ketentuan & Kebijakan Privasi
 
 - UI accordion — setiap section buka/tutup.
-- Tanggal `Terakhir diperbarui` mengikuti tanggal perangkat.
+- Dokumen legal terfinalisasi dengan identitas entitas **Kedota Physiotherapy**, kontak resmi **info@kedota.com**, dan tanggal pembaruan **03/12/2026** (EN/ID).
 
 ### 14. 📊 Logging Error HTTP 5xx
 
@@ -523,24 +525,32 @@ Flutter App (Client)          Edge Function: update-pin (Server)
                                  • Rollback jika gagal
 ```
 
-**Deployment:**
+**Deployment (9 Edge Functions Live):**
 ```bash
 supabase login
 supabase link --project-ref <project-ref>
 supabase functions deploy update-pin
 supabase functions deploy client-error-log
 supabase functions deploy ai-chat
+supabase functions deploy delete-account
+supabase functions deploy send-otp
+supabase functions deploy verify-otp
+supabase functions deploy midtrans-create-transaction
+supabase functions deploy midtrans-webhook
+supabase functions deploy midtrans-status
 ```
 
-`ai-chat` menangani percakapan Virtual Assistant Kedota Care, menyimpan riwayat ke `chat_conversations` dan `chat_messages` (dengan `reply_to_id` untuk mencegah duplikasi retry), serta meneruskan permintaan ke webhook n8n yang dikonfigurasi pada secret Supabase.
-
-`client-error-log` menerima metadata error HTTP 5xx dan menyimpannya ke `public.error_logs` memakai service-role key di sisi server. Pengujian dashboard berhasil memasukkan satu baris uji (`/test/error-log`, status 500); hapus baris tersebut jika tabel hanya akan berisi kejadian operasional. Cek data melalui **Dashboard → Table Editor → `error_logs`**, dan runtime logs melalui **Edge Functions → `client-error-log` → Logs**.
+- `ai-chat`: menangani percakapan Virtual Assistant Kedota Care, menyimpan riwayat ke `chat_conversations` dan `chat_messages` (dengan `reply_to_id` untuk mencegah duplikasi retry), serta meneruskan permintaan ke webhook n8n yang dikonfigurasi pada secret Supabase.
+- `client-error-log`: menerima metadata error HTTP 5xx dan menyimpannya ke `public.error_logs` memakai service-role key di sisi server. Pengujian dashboard berhasil memasukkan satu baris uji (`/test/error-log`, status 500); hapus baris tersebut jika tabel hanya akan berisi kejadian operasional. Cek data melalui **Dashboard → Table Editor → `error_logs`**, dan runtime logs melalui **Edge Functions → `client-error-log` → Logs**.
+- `delete-account`: memvalidasi JWT user, membersihkan file di bucket `profile-photos/{user_id}/*`, dan menghapus `auth.users` via Admin API (`cascade` ke seluruh tabel profil/janji/membership/reward/chat/pembayaran).
+- `send-otp` & `verify-otp`: mengirim OTP melalui **WhatsApp** (Meta Cloud API / gateway HTTP) sebagai saluran utama dengan cadangan resmi **SMS** (Twilio / SMS gateway HTTP), rate limit `45 detik` cooldown & `5x/15 menit`, penyimpanan hash SHA-256 ke `public.otp_codes`, dukungan `OTP_DEMO_PHONE`/`OTP_DEMO_CODE` untuk reviewer, dan mengembalikan `503 otp_provider_not_configured` agar mode demo lokal tetap berjalan jika secret belum diisi.
+- `midtrans-create-transaction`, `midtrans-webhook`, & `midtrans-status`: integrasi **Midtrans Core API** (QRIS `qr_string`, GoPay, ShopeePay, VA BCA/BNI/BRI/Permata/Mandiri) & **Snap API** (OVO/Kartu), verifikasi signature SHA-512 pada webhook, pelunasan/aktivasi membership otomatis (`activate_paid_membership`), dan mengembalikan `503 midtrans_not_configured` agar fallback demo lokal tetap berjalan jika `MIDTRANS_SERVER_KEY` belum diisi.
 
 ---
 
 ## 🗃️ Schema Supabase Database
 
-Skema database saat ini tersebar pada **10 file migrasi lokal** di `supabase/migrations/` (dikecualikan dari repository publik GitHub melalui `.gitignore` untuk melindungi data/skema internal) dan diterapkan ke project live (`<project-ref>`) melalui `supabase db query --linked -f`:
+Skema database saat ini tersebar pada **11 file migrasi lokal** di `supabase/migrations/` (dikecualikan dari repository publik GitHub melalui `.gitignore` untuk melindungi data/skema internal) dan diterapkan ke project live (`<project-ref>`) melalui `supabase db query --linked -f`:
 - `20261013120000_complete_kedota_app_schema.sql`: `profiles`, `appointments`, `error_logs`, RLS, trigger, & RPC dasar
 - `20261118140000_ai_chat.sql`: `chat_conversations` & `chat_messages`
 - `20261126010000_reward_vouchers.sql`: `reward_vouchers`, `user_vouchers`, `reward_point_events`, & RPC reward/poin
@@ -551,14 +561,16 @@ Skema database saat ini tersebar pada **10 file migrasi lokal** di `supabase/mig
 - `20261126060000_membership_cycle_voucher_dates.sql`: proyeksi `valid_until` voucher benefit membership sesuai batas siklus 30 hari / 60 hari membership
 - `20261126070000_harden_rls_and_auth_rpcs.sql`: pengetatan RLS (menghapus akses baca publik `profiles`/`appointments`) & pemindahan lookup pra-login/slot ke RPC minimal `SECURITY DEFINER`
 - `20261201010000_reward_membership_visibility.sql`: visibilitas katalog reward `requires_membership = true` bagi pratinjau non-member & pembatasan redeem khusus member VIP aktif serta proyeksi `has_active_membership` di `get_reward_summary`
+- `20261203010000_otp_and_midtrans_payments.sql`: tabel `otp_codes` (`service_role` only), tabel `payment_transactions` (RLS owner `SELECT`), dan RPC `activate_paid_membership` (`service_role` only)
 
-Daftar `10` tabel aktif pada schema `public`:
+Daftar `12` tabel aktif pada schema `public`:
 - `profiles`, `appointments`, `error_logs`
 - `membership_plans`, `user_memberships`
 - `reward_vouchers`, `user_vouchers`, `reward_point_events`
 - `chat_conversations`, `chat_messages`
+- `otp_codes` (internal `service_role` only), `payment_transactions`
 
-**Catatan skema & gateway:** Kebijakan baca publik pada `profiles` dan `appointments` telah dihapus dan digantikan RPC `SECURITY DEFINER` pra-login/slot tanpa kebocoran PII. Integrasi payment gateway eksternal, verifikasi SMS/WhatsApp OTP produksi (termasuk pembuktian OTP server untuk reset PIN), dan penugasan terapis admin (`assigned_therapist_id` / `update_appointment_status`) masih membutuhkan konfigurasi backend lanjutan sebelum rilis publik.
+**Catatan skema & gateway:** Kebijakan baca publik pada `profiles` dan `appointments` telah dihapus dan digantikan RPC `SECURITY DEFINER` pra-login/slot tanpa kebocoran PII. Backend OTP (`send-otp`/`verify-otp`) dan payment gateway Midtrans (`midtrans-*`) sudah terpasang dan live dengan tabel/RPC pendukungnya; tinggal mengisi **Supabase Secrets** untuk kredensial WhatsApp/SMS dan Midtrans dari atasan/dashboard saat siap aktif di produksi (selama secret kosong, aplikasi tetap berjalan mulus menggunakan fallback mode demo). Penugasan terapis admin (`assigned_therapist_id` / `update_appointment_status`) dikelola melalui alur operasional klinik/admin.
 
 ### Tabel `appointments`
 
@@ -635,13 +647,13 @@ Daftar `10` tabel aktif pada schema `public`:
 | Lokasi | `geolocator` + `geocoding` (fallback) |
 | Koneksi | `connectivity_plus` + probe HTTP Supabase untuk deteksi internet |
 | Local Storage | `shared_preferences` |
-| Simpan QR | `file_saver` 0.6.0 + pemilih file native pada platform yang mendukung |
+| QR & Simpan QR | `qr_flutter` ^4.1.0 (render QRIS langsung) + `file_saver` 0.6.0 + pemilih file native pada platform yang mendukung |
 | Security | SHA-256 PIN Hashing + Phone Masking |
 | Enkripsi REST | `encrypt` ^5.0.3 + `crypto` (AES-256-CBC + HMAC-SHA256) |
-| Server Functions | Supabase Edge Functions (Deno Runtime) |
+| Server Functions | Supabase Edge Functions (Deno Runtime — 9 functions live) |
 | Multi-Language | `AppLanguageScope` (Indonesia default + English) |
 | Observability | Dio interceptor + Flutter error handler + `client-error-log` Edge Function |
-| API Spec | OpenAPI 3.0.3 (`v2.0.0`, 40 path / 50 operasi) — [`docs/swagger-ui.html`](docs/swagger-ui.html), [`docs/swagger.yaml`](docs/swagger.yaml), [`docs/swagger.json`](docs/swagger.json) (generate ulang via `node docs/generate_swagger.js`) |
+| API Spec | OpenAPI 3.0.3 (`v2.0.0`, 48 path / 58 operasi) — [`docs/swagger-ui.html`](docs/swagger-ui.html), [`docs/swagger.yaml`](docs/swagger.yaml), [`docs/swagger.json`](docs/swagger.json) (generate ulang via `node docs/generate_swagger.js`) |
 
 `file_saver` 0.6.0 memakai `meta ^1.19.0`. Flutter 3.44.6 mematok `meta 1.18.0` lewat `flutter_test`, sehingga `pubspec.yaml` memakai `dependency_overrides` untuk menyelesaikan dependensi. Setelah Flutter SDK diperbarui ke versi dengan pin `meta` yang sesuai, override ini dapat dievaluasi kembali.
 
@@ -667,9 +679,16 @@ GOOGLE_MAPS_API_KEY=<google-maps-api-key>
 GEOAPIFY_API_KEY=<geoapify-api-key>
 REST_ENCRYPT_KEY=<64-hex-char AES-256 key>
 REST_HMAC_KEY=<64+-hex-char HMAC-SHA256 key>
+# GOOGLE_IOS_CLIENT_ID=<ios-oauth-client-id> # Opsional untuk native Google Sign-In iOS
 ```
 
-`.env` disertakan sebagai asset Flutter sehingga nilainya dapat dibaca dari aplikasi client. Gunakan hanya publishable/anon key di sini. GOOGLE_MAPS_API_KEY dan GEOAPIFY_API_KEY adalah kunci API opsional yang digunakan untuk sistem fallback peta pada alur reservasi homecare. Jika Google Maps tidak tersedia, aplikasi secara otomatis beralih ke Geoapify kemudian OpenStreetMap. Jangan masukkan service-role key atau secret provider ke client; Edge Functions menggunakan konfigurasi server Supabase. REST_ENCRYPT_KEY (64 hex chars, 32 byte) dan REST_HMAC_KEY (minimal 64 hex chars) digunakan untuk enkripsi AES-256-CBC dan verifikasi HMAC-SHA256 payload pada endpoint sensitif. Jangan masukkan nilai kunci produksi ke repository.
+`.env` disertakan sebagai asset Flutter sehingga nilainya dapat dibaca dari aplikasi client. Gunakan hanya publishable/anon key di sini. `GOOGLE_MAPS_API_KEY` dan `GEOAPIFY_API_KEY` adalah kunci API opsional untuk fallback peta homecare (bila kosong, fallback ke OpenStreetMap). `GOOGLE_IOS_CLIENT_ID` bersifat opsional untuk native Google Sign-In iOS (jika dikosongkan, aplikasi memakai web OAuth Supabase). **Jangan** masukkan service-role key, Server Key Midtrans, atau API key WhatsApp/SMS ke `.env` client. REST_ENCRYPT_KEY (64 hex chars, 32 byte) dan REST_HMAC_KEY (minimal 64 hex chars) digunakan untuk enkripsi AES-256-CBC dan verifikasi HMAC-SHA256 payload pada endpoint sensitif.
+
+Untuk mengaktifkan **OTP WhatsApp/SMS** dan **Pembayaran Midtrans** di produksi (di luar fallback mode demo), set **Supabase Secrets** di sisi server via `supabase secrets set`:
+- **WhatsApp OTP (Utama)**: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_OTP_TEMPLATE_NAME` (default `otp_verification`), `WHATSAPP_OTP_TEMPLATE_LANG` (default `id`) — atau gateway HTTP `WHATSAPP_GATEWAY_URL`, `WHATSAPP_GATEWAY_TOKEN`.
+- **SMS OTP (Fallback Resmi)**: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` — atau gateway HTTP `SMS_GATEWAY_URL`, `SMS_GATEWAY_TOKEN`.
+- **Akun Demo Reviewer Store (Opsional)**: `OTP_DEMO_PHONE`, `OTP_DEMO_CODE`.
+- **Midtrans Payment Gateway**: `MIDTRANS_SERVER_KEY`, `MIDTRANS_IS_PRODUCTION` (`true`/`false`, default sandbox `false`).
 
 ### Menjalankan
 
@@ -723,7 +742,9 @@ flutter build ios --release
 | `lib/services/membership_service.dart` | Integrasi RPC membership VIP & sinkronisasi benefit bulanan |
 | `lib/services/reward_service.dart` | Poin reward, katalog/penukaran voucher, riwayat poin, referral, dan kalkulasi diskon |
 | `lib/services/ai_chat_service.dart` | Komunikasi `ai-chat` Edge Function & riwayat percakapan |
-| `lib/services/supabase_auth_service.dart` | Auth, operasi Supabase, REST client, booking/profile logic |
+| `lib/services/otp_service.dart` | Integrasi Edge Functions `send-otp` (WhatsApp utama + SMS fallback) & `verify-otp` + deteksi fallback mode demo |
+| `lib/services/midtrans_service.dart` | Integrasi Edge Functions `midtrans-create-transaction` & `midtrans-status` + deteksi fallback mode demo |
+| `lib/services/supabase_auth_service.dart` | Auth, `deleteAccount()` Edge Function, operasi Supabase, REST client, booking/profile logic |
 | `lib/services/network_status_service.dart` | Status jaringan device dan probe koneksi Supabase |
 | `lib/services/client_error_log_service.dart` | Deteksi dan pengiriman metadata HTTP 5xx |
 | `lib/services/notification_service.dart` | Notifikasi lokal dan jadwal/payload appointment |
@@ -734,8 +755,9 @@ flutter build ios --release
 | `lib/utils/` | Snackbar, validasi nomor telepon, dan kode booking |
 | `lib/utils/rest_crypto.dart` | AES-256-CBC enkripsi/dekripsi payload REST + validasi kunci + SecurityException |
 | `lib/utils/rest_crypto_interceptor.dart` | Dio interceptor otomatis enkripsi request & dekripsi response endpoint sensitif |
-| `supabase/functions/` | Edge Functions `update-pin`, `client-error-log`, dan `ai-chat` |
-| `test/`, `integration_test/` | Unit/widget/service/performance test (`138` test pada `26` file termasuk multi-device responsive sweep) dan integration test |
+| `ios/` | `Podfile`, `PrivacyInfo.xcprivacy` (Privacy Manifest), `Info.plist`, dan konfigurasi Xcode Runner |
+| `supabase/functions/` | 9 Edge Functions aktif (`update-pin`, `client-error-log`, `ai-chat`, `delete-account`, `send-otp`, `verify-otp`, `midtrans-create-transaction`, `midtrans-webhook`, `midtrans-status`) + `_shared/` (`otp_utils.ts`, `midtrans.ts`) |
+| `test/`, `integration_test/` | Unit/widget/service/performance test (`146` test pada `28` file termasuk multi-device responsive sweep) dan integration test |
 | `test/performance/` | Benchmark test `30` kasus uji (`6` file): crypto, pin hash, phone validator, address format, core utils, & checklist |
 | `docs/` | OpenAPI/Swagger generator (`generate_swagger.js`) & spec UI (`swagger-ui.html`, `swagger.yaml`, `swagger.json`) |
 
@@ -788,8 +810,10 @@ lib/
 │   ├── app_lock_service.dart
 │   ├── client_error_log_service.dart
 │   ├── membership_service.dart
+│   ├── midtrans_service.dart
 │   ├── network_status_service.dart
 │   ├── notification_service.dart
+│   ├── otp_service.dart
 │   ├── reward_service.dart
 │   ├── screen_security_service.dart
 │   ├── supabase_api_client.dart
@@ -820,6 +844,7 @@ test/
 │   ├── responsive_sweep_test.dart           # Sweep responsif 27 layar × 4 viewport + centering
 │   ├── auth/
 │   └── home/
+│       ├── account_deletion_and_legal_test.dart
 │       ├── ai_chat_screen_test.dart
 │       ├── appointment_detail_bottom_bar_test.dart
 │       ├── daily_tasks_test.dart
@@ -828,6 +853,7 @@ test/
 │       ├── reservation_step4_test.dart
 │       └── reward_point_history_test.dart
 ├── services/
+│   └── otp_and_midtrans_service_test.dart   # (dan service test lainnya)
 ├── utils/
 ├── performance/
 │   ├── crypto_benchmark_test.dart
@@ -921,11 +947,17 @@ supabase link --project-ref <project-ref>
 supabase functions deploy client-error-log
 supabase functions deploy update-pin
 supabase functions deploy ai-chat
+supabase functions deploy delete-account
+supabase functions deploy send-otp
+supabase functions deploy verify-otp
+supabase functions deploy midtrans-create-transaction
+supabase functions deploy midtrans-webhook
+supabase functions deploy midtrans-status
 ```
 
-Skema database (`10` file migrasi lokal di `supabase/migrations/`, dikecualikan dari GitHub via `.gitignore` demi keamanan skema) dikelola lewat `supabase db query --linked -f <file-migrasi>.sql` karena riwayat migration CLI jarak jauh tidak selalu ter-sinkron dengan baseline awal.
+Skema database (`11` file migrasi lokal di `supabase/migrations/`, dikecualikan dari GitHub via `.gitignore` demi keamanan skema) dikelola lewat `supabase db query --linked -f <file-migrasi>.sql` karena riwayat migration CLI jarak jauh tidak selalu ter-sinkron dengan baseline awal.
 
-> Jangan commit `.env`. Service-role key hanya boleh digunakan oleh Edge Function.
+> Jangan commit `.env`. Service-role key, Server Key Midtrans, dan token WhatsApp/SMS hanya boleh disimpan sebagai Supabase Secrets.
 
 ### Supabase Lokal
 
@@ -934,13 +966,19 @@ supabase start
 supabase functions serve update-pin
 supabase functions serve client-error-log
 supabase functions serve ai-chat
+supabase functions serve delete-account
+supabase functions serve send-otp
+supabase functions serve verify-otp
+supabase functions serve midtrans-create-transaction
+supabase functions serve midtrans-webhook
+supabase functions serve midtrans-status
 ```
 
 ---
 
 ## 🗒️ Catatan Migrasi DB
 
-Migrasi schema lengkap mencakup baseline (`20261013120000`), percakapan AI (`20261118140000`), sistem poin & voucher (`20261126010000`), Membership VIP (`20261126020000`), referral booking (`20261126030000`), riwayat poin (`20261126040000`), expiry otomatis voucher benefit membership (`20261126050000`), tanggal siklus voucher benefit (`20261126060000`), hardening RLS & RPC autentikasi/slot aman (`20261126070000`), serta visibilitas katalog & penukaran voucher VIP (`20261201010000`) sudah diterapkan ke project live (`<project-ref>`). File SQL migrasi & state CLI lokal (`supabase/migrations/`, `supabase/.temp/`) dikecualikan dari repository publik GitHub melalui `.gitignore`.
+Migrasi schema lengkap mencakup baseline (`20261013120000`), percakapan AI (`20261118140000`), sistem poin & voucher (`20261126010000`), Membership VIP (`20261126020000`), referral booking (`20261126030000`), riwayat poin (`20261126040000`), expiry otomatis voucher benefit membership (`20261126050000`), tanggal siklus voucher benefit (`20261126060000`), hardening RLS & RPC autentikasi/slot aman (`20261126070000`), visibilitas katalog & penukaran voucher VIP (`20261201010000`), serta tabel `otp_codes` + `payment_transactions` & RPC `activate_paid_membership` (`20261203010000`) sudah diterapkan ke project live (`<project-ref>`). File SQL migrasi & state CLI lokal (`supabase/migrations/`, `supabase/.temp/`) dikecualikan dari repository publik GitHub melalui `.gitignore`.
 
 ---
 

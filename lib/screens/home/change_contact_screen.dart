@@ -1,9 +1,10 @@
 ﻿import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide OtpChannel;
 
 import '../../l10n/app_language.dart';
+import '../../services/otp_service.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../services/notification_service.dart';
 import '../../utils/phone_validator.dart';
@@ -82,7 +83,7 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
   String? _verifiedEmail; // email target for OTP when changing phone
   String? _verifiedPhone; // phone target for OTP when changing email
 
-  // Dummy valid OTPs for phone & email verification
+  // Dummy valid OTPs fallback when email/SMS/WA provider is not yet configured
   static const _validDummyOtps = {
     '1234',
     '5555',
@@ -92,6 +93,7 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
     '000000',
     '999999',
   };
+  final OtpService _otpService = OtpService();
 
   bool get _isPhone => widget.mode == ChangeContactMode.phone;
 
@@ -298,12 +300,26 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
         isValid = await _verifyEmailOtp(otp) || _validDummyOtps.contains(otp);
       } else {
         // Step 1 ganti email: OTP 4 digit dikirim ke phone akun
-        isValid = _validDummyOtps.contains(otp);
+        final res = await _otpService.verifyOtp(
+          phone: _verifiedPhone ?? _currentValue,
+          code: otp,
+          purpose: 'change_contact',
+        );
+        isValid =
+            res.verified ||
+            (!res.providerConfigured && _validDummyOtps.contains(otp));
       }
     } else {
       if (_isPhone) {
         // Step 3 ganti phone: OTP 4 digit dikirim ke phone baru
-        isValid = _validDummyOtps.contains(otp);
+        final res = await _otpService.verifyOtp(
+          phone: _newValue,
+          code: otp,
+          purpose: 'change_contact',
+        );
+        isValid =
+            res.verified ||
+            (!res.providerConfigured && _validDummyOtps.contains(otp));
       } else {
         // Step 3 ganti email: OTP 6 digit dikirim ke email baru
         isValid = await _verifyEmailOtp(otp) || _validDummyOtps.contains(otp);
@@ -479,6 +495,11 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
       if (_isPhone) {
         await _sendEmailOtp(_verifiedEmail!);
       } else {
+        await _otpService.sendOtp(
+          phone: _verifiedPhone!,
+          channel: OtpChannel.auto,
+          purpose: 'change_contact',
+        );
         _otpSendCount++;
         _lastOtpSendDate = DateTime.now().toUtc();
       }
@@ -628,6 +649,11 @@ class _ChangeContactScreenState extends State<ChangeContactScreen>
 
       // Step 3 OTP to new contact:
       if (_isPhone) {
+        await _otpService.sendOtp(
+          phone: _newValue,
+          channel: OtpChannel.auto,
+          purpose: 'change_contact',
+        );
         _otpSendCount++;
         _lastOtpSendDate = DateTime.now().toUtc();
       } else {

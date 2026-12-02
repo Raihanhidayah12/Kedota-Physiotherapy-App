@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../l10n/app_language.dart';
+import '../../services/otp_service.dart';
 import '../../services/screen_security_service.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../utils/phone_validator.dart';
@@ -151,11 +152,13 @@ Widget _buildLogoHeader(BuildContext context) {
 class ForgotPinOtpScreen extends StatefulWidget {
   final String phoneNumber;
   final VoidCallback onVerified;
+  final OtpService? otpService;
 
   const ForgotPinOtpScreen({
     super.key,
     required this.phoneNumber,
     required this.onVerified,
+    this.otpService,
   });
 
   @override
@@ -170,14 +173,18 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen>
   int _secondsRemaining = 59;
   bool _isError = false;
   bool _isClearingForError = false;
+  bool _sendingOtp = false;
+  bool? _providerConfigured;
 
   static const _validDummyOtps = {'1234', '5555', '0000', '9999'};
+  late final OtpService _otpService = widget.otpService ?? OtpService();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startTimer();
+    unawaited(_dispatchOtp(channel: OtpChannel.auto, showFeedback: false));
     _otpController.addListener(_checkOtpComplete);
     _focusNode.addListener(() {
       if (mounted) setState(() {});
@@ -270,9 +277,55 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen>
     }
   }
 
+  Future<void> _dispatchOtp({
+    required OtpChannel channel,
+    bool showFeedback = true,
+  }) async {
+    if (_sendingOtp) return;
+    _sendingOtp = true;
+    try {
+      final res = await _otpService.sendOtp(
+        phone: widget.phoneNumber,
+        channel: channel,
+        purpose: 'forgot_pin',
+      );
+      _providerConfigured = res.providerConfigured;
+      if (!mounted || !showFeedback) return;
+      _startTimer();
+      final sentViaSms = res.channel == 'sms' || channel == OtpChannel.sms;
+      CustomBottomSheet.show(
+        context,
+        type: res.sent || !res.providerConfigured
+            ? BottomSheetType.success
+            : BottomSheetType.error,
+        title: t(context, 'otpSentTitle'),
+        subtitle: sentViaSms ? t(context, 'otpResentSms') : t(context, 'otpResent'),
+        singleButtonText: t(context, 'closeBtn'),
+        onSinglePressed: () => Navigator.of(context).pop(),
+      );
+    } finally {
+      _sendingOtp = false;
+    }
+  }
+
   Future<void> _verifyOtp() async {
     final otp = _otpController.text.trim();
-    if (_validDummyOtps.contains(otp)) {
+    final bool isVerified;
+    if (_providerConfigured == false) {
+      isVerified = _validDummyOtps.contains(otp);
+    } else {
+      final verifyResult = await _otpService.verifyOtp(
+        phone: widget.phoneNumber,
+        code: otp,
+        purpose: 'forgot_pin',
+      );
+      _providerConfigured = verifyResult.providerConfigured;
+      if (!mounted) return;
+      isVerified =
+          verifyResult.verified ||
+          (!verifyResult.providerConfigured && _validDummyOtps.contains(otp));
+    }
+    if (isVerified) {
       widget.onVerified();
       return;
     }
@@ -519,19 +572,39 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen>
                   ),
                 )
               else
-                TextButton(
-                  onPressed: _startTimer,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFF00A79D),
-                  ),
-                  child: Text(
-                    t(context, 'resendOtp'),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF00A79D),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      onPressed: () => _dispatchOtp(channel: OtpChannel.whatsapp),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFF00A79D),
+                      ),
+                      child: Text(
+                        t(context, 'resendOtp'),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF00A79D),
+                        ),
+                      ),
                     ),
-                  ),
+                    TextButton(
+                      onPressed: () => _dispatchOtp(channel: OtpChannel.sms),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFF475569),
+                      ),
+                      child: Text(
+                        t(context, 'resendOtpSms'),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),

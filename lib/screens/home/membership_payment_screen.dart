@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_language.dart';
 import '../../services/membership_service.dart';
+import '../../services/midtrans_service.dart';
 import '../../services/reward_service.dart';
 import '../../utils/app_snackbar.dart';
 import '../../widgets/payment_methods_picker.dart';
@@ -20,6 +22,46 @@ Future<void> _executeMembershipPurchase({
   required String paymentMethod,
   VoidCallback? onSuccessRedirectCompleted,
 }) async {
+  final charge = await MidtransService().createTransaction(
+    referenceType: 'membership',
+    referenceId: plan.code,
+    paymentMethod: paymentMethod,
+    grossAmount: plan.totalAmount,
+    itemName: plan.name,
+  );
+
+  if (charge.created) {
+    final redirectUrl = charge.deeplinkUrl ?? charge.snapRedirectUrl;
+    if (redirectUrl != null && redirectUrl.isNotEmpty) {
+      await launchUrl(Uri.parse(redirectUrl), mode: LaunchMode.externalApplication);
+    }
+    if (charge.orderId != null) {
+      for (var i = 0; i < 15; i++) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        final status = await MidtransService().checkStatus(charge.orderId!);
+        if (status?.paid == true) {
+          await membershipService.fetchSummary();
+          if (!context.mounted) return;
+          await Navigator.of(context).pushReplacement(
+            buildSmoothRoute(
+              MembershipPaymentSuccessScreen(
+                onRedirectCompleted: onSuccessRedirectCompleted,
+              ),
+            ),
+          );
+          return;
+        }
+      }
+      if (!context.mounted) return;
+      showAppSnackBar(
+        context,
+        t(context, 'midtransWaitingPayment'),
+        type: AppSnackBarType.info,
+      );
+      return;
+    }
+  }
+
   await membershipService.purchaseMembership(
     paymentMethod: paymentMethod,
     planCode: plan.code,

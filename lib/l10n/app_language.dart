@@ -343,7 +343,11 @@ const _translations = {
     'resendIn': 'Resend in ',
     'otpSentTitle': 'OTP Code Sent',
     'otpResent': 'OTP resent successfully.',
-    'resendOtp': 'Resend OTP',
+    'resendOtp': 'Resend OTP (WhatsApp)',
+    'resendOtpSms': 'Send via SMS instead',
+    'otpResentSms': 'OTP sent via SMS.',
+    'midtransPayInBrowser': 'Open Payment Page',
+    'midtransWaitingPayment': 'Waiting for payment confirmation...',
     'sendOtp': 'Send OTP',
     'continueBtn': 'Continue',
     'verifyAndContinue': 'Verify & Continue',
@@ -864,6 +868,14 @@ const _translations = {
     'menuAboutSub': 'v1.0.0 · PT Kedota Health Indonesia',
     'menuLogout': 'Sign Out',
     'menuLogoutSub': 'Sign out of your account',
+    'menuDeleteAccount': 'Delete Account',
+    'deleteAccountTitle': 'Delete Account Permanently?',
+    'deleteAccountDesc':
+        'Your profile, therapy history, active vouchers, and chat history will be permanently deleted and cannot be recovered.',
+    'deleteAccountConfirm': 'Delete Account',
+    'deleteAccountSuccess': 'Your account has been permanently deleted.',
+    'deleteAccountFailed':
+        'Unable to delete account right now. Please try again later.',
     'aboutAppDesc': 'Physiotherapy App',
     'aboutVersion': 'Version 1.0.0',
     'aboutDesc':
@@ -1234,7 +1246,7 @@ const _translations = {
     'termsHeading': 'Terms and Conditions',
     'lastUpdated': 'Last updated: {date}',
     'termsIntro':
-        'These Terms and Conditions govern your use of the Kedota application ("Application") provided by [Kedota Business Entity] ("Kedota", "we", or "us"). By creating an account and using the Application, you ("User") are considered to have read, understood, and agreed to all of the following terms.',
+        'These Terms and Conditions govern your use of the Kedota application ("Application") provided by Kedota Physiotherapy ("Kedota", "we", or "us"). By creating an account and using the Application, you ("User") are considered to have read, understood, and agreed to all of the following terms.',
     'termsSection1': 'Using Kedota',
     'termsBody1':
         'Kedota helps you discover and manage physiotherapy services. Please provide accurate account information and use the service responsibly.',
@@ -1300,10 +1312,10 @@ Device information, application activity logs, and usage data for security and s
         'Under the PDP Law, you have the right to access and obtain a copy of your personal data, update or correct inaccurate data through the Application, request deletion or deactivation of your account, withdraw consent for certain processing, and submit objections or complaints about processing of your personal data.',
     'privacySection6': '1.6 Contact',
     'privacyBody6':
-        'For questions, data access requests, or privacy complaints, contact us at the responsible data protection email address [to be completed] or through the Customer Support page in the Kedota Application.',
+        'For questions, data access requests, or privacy complaints, contact us at info@kedota.com or through the Customer Support page in the Kedota Application.',
     'privacySection7': '1.7 Changes to this Privacy Policy',
     'privacyBody7':
-        'We may update this Privacy Policy from time to time to reflect changes to our services or applicable regulations. Significant changes will be announced through the Application, and you may be asked to provide consent again before continuing to use the service. This document is a working draft and requires finalization with the legal team before official publication.',
+        'We may update this Privacy Policy from time to time to reflect changes to our services or applicable regulations. Significant changes will be announced through the Application, and you may be asked to provide consent again before continuing to use the service.',
     'supportHeading': 'Questions or complaints?',
     'supportDesc':
         'Contact us for service questions, data access requests, or privacy complaints.',
@@ -1573,7 +1585,11 @@ Device information, application activity logs, and usage data for security and s
     'resendIn': 'Kirim Ulang Dalam ',
     'otpSentTitle': 'Kode OTP Dikirim',
     'otpResent': 'OTP berhasil dikirim ulang.',
-    'resendOtp': 'Kirim Ulang OTP',
+    'resendOtp': 'Kirim Ulang OTP (WhatsApp)',
+    'resendOtpSms': 'Kirim lewat SMS saja',
+    'otpResentSms': 'OTP berhasil dikirim via SMS.',
+    'midtransPayInBrowser': 'Buka Halaman Pembayaran',
+    'midtransWaitingPayment': 'Menunggu konfirmasi pembayaran...',
     'sendOtp': 'Kirim OTP',
     'continueBtn': 'Lanjut',
     'verifyAndContinue': 'Verifikasi & Lanjut',
@@ -2103,6 +2119,14 @@ Device information, application activity logs, and usage data for security and s
     'menuAbout': 'Tentang Aplikasi',
     'menuAboutSub': 'v1.0.0 · PT Trifa Axis Global',
     'menuLogout': 'Keluar',
+    'menuDeleteAccount': 'Hapus Akun',
+    'deleteAccountTitle': 'Hapus Akun Permanen?',
+    'deleteAccountDesc':
+        'Profil, riwayat terapi, voucher aktif, dan riwayat chat Anda akan dihapus secara permanen dan tidak dapat dipulihkan.',
+    'deleteAccountConfirm': 'Hapus Akun',
+    'deleteAccountSuccess': 'Akun Anda telah dihapus secara permanen.',
+    'deleteAccountFailed':
+        'Gagal menghapus akun saat ini. Silakan coba lagi nanti.',
     'menuLogoutSub': 'Keluar dari akun Anda',
     'aboutAppDesc': 'Aplikasi Fisioterapi',
     'aboutVersion': 'Versi 1.0.0',
@@ -2476,7 +2500,7 @@ Device information, application activity logs, and usage data for security and s
     'termsHeading': 'Syarat dan Ketentuan',
     'lastUpdated': 'Terakhir diperbarui: {date}',
     'termsIntro':
-        'Syarat dan Ketentuan ini mengatur penggunaan aplikasi Kedota ("Aplikasi") yang disediakan oleh [Nama Badan Usaha Kedota] ("Kedota", "kami"). Dengan membuat akun dan menggunakan Aplikasi, Anda ("Pengguna") dianggap telah membaca, memahami, dan menyetujui seluruh ketentuan berikut.',
+        'Syarat dan Ketentuan ini mengatur penggunaan aplikasi Kedota ("Aplikasi") yang disediakan oleh Kedota Physiotherapy ("Kedota", "kami"). Dengan membuat akun dan menggunakan Aplikasi, Anda ("Pengguna") dianggap telah membaca, memahami, dan menyetujui seluruh ketentuan berikut.',
     'termsSection1': '1.1 Definisi',
     'termsBody1':
         '''1. "Pasien" adalah individu yang menerima layanan terapi, baik pemilik akun maupun pihak yang direservasikan oleh pemilik akun.
@@ -2558,10 +2582,10 @@ Informasi perangkat, log aktivitas aplikasi, dan data penggunaan untuk keperluan
         'Sesuai UU PDP, Anda memiliki hak untuk mengakses dan memperoleh salinan data pribadi, memperbarui atau mengoreksi data yang tidak akurat melalui Aplikasi, meminta penghapusan atau penonaktifan akun, menarik persetujuan atas pemrosesan data tertentu, serta mengajukan keberatan atau pengaduan terkait pemrosesan data pribadi Anda.',
     'privacySection6': '1.6 Kontak',
     'privacyBody6':
-        'Untuk pertanyaan, permintaan akses data, atau pengaduan terkait privasi, Anda dapat menghubungi kami melalui email penanggung jawab perlindungan data [alamat email akan diisi] atau halaman Dukungan Pelanggan pada Aplikasi Kedota.',
+        'Untuk pertanyaan, permintaan akses data, atau pengaduan terkait privasi, Anda dapat menghubungi kami melalui email info@kedota.com atau halaman Dukungan Pelanggan pada Aplikasi Kedota.',
     'privacySection7': '1.7 Perubahan Kebijakan Privasi',
     'privacyBody7':
-        'Kami dapat memperbarui Kebijakan Privasi ini dari waktu ke waktu mengikuti perubahan layanan atau peraturan yang berlaku. Perubahan signifikan akan diinformasikan melalui Aplikasi, dan Anda mungkin diminta memberikan persetujuan ulang sebelum melanjutkan penggunaan layanan. Dokumen ini adalah draf kerja dan memerlukan finalisasi bersama tim legal sebelum dipublikasikan secara resmi kepada pengguna.',
+        'Kami dapat memperbarui Kebijakan Privasi ini dari waktu ke waktu mengikuti perubahan layanan atau peraturan yang berlaku. Perubahan signifikan akan diinformasikan melalui Aplikasi, dan Anda mungkin diminta memberikan persetujuan ulang sebelum melanjutkan penggunaan layanan.',
     'supportHeading': 'Ada pertanyaan atau pengaduan?',
     'supportDesc':
         'Hubungi kami untuk pertanyaan layanan, permintaan akses data, atau pengaduan privasi.',

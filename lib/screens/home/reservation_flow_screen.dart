@@ -14,11 +14,13 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/feature_flags.dart';
 import '../../l10n/app_language.dart';
+import '../../services/midtrans_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/reward_service.dart';
 import '../../services/supabase_auth_service.dart';
@@ -150,6 +152,7 @@ class ReservationFlowScreen extends StatefulWidget {
   final int? initialSessionCount;
   final RewardVoucher? initialVoucher;
   final RewardService rewardService;
+  final MidtransService? midtransService;
   @visibleForTesting
   final int? initialStepOverride;
 
@@ -166,6 +169,7 @@ class ReservationFlowScreen extends StatefulWidget {
     this.initialSessionCount,
     this.initialVoucher,
     this.rewardService = const RewardService(),
+    this.midtransService,
     this.initialStepOverride,
   });
 
@@ -230,6 +234,10 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
   DateTime? _appointmentDate;
   DateTime? _paymentDeadlineUtc;
   Timer? _paymentDeadlineTimer;
+  Timer? _midtransPollTimer;
+  MidtransChargeResult? _midtransCharge;
+  late final MidtransService _midtransService =
+      widget.midtransService ?? MidtransService();
   TimeOfDay? _appointmentTime;
   String _gender = 'male';
   final String _therapistGender = 'any';
@@ -768,6 +776,7 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     _successTimer?.cancel();
     _geocodeDebounce?.cancel();
     _paymentDeadlineTimer?.cancel();
+    _midtransPollTimer?.cancel();
     _mapPointNotifier.dispose();
     _addressController.removeListener(_onAddressChanged);
     _successAnimationController.dispose();
@@ -839,10 +848,19 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
       setState(() => _step = 4);
       _saveDraft();
       _stageEntranceController.forward(from: 0);
+      unawaited(_initiateMidtransCharge());
       return;
     }
     if (_step == 4) {
       if (_isPaymentDeadlineExpired) return;
+      final snapUrl =
+          _midtransCharge?.deeplinkUrl ?? _midtransCharge?.snapRedirectUrl;
+      if (_midtransCharge?.created == true && snapUrl != null) {
+        unawaited(
+          launchUrl(Uri.parse(snapUrl), mode: LaunchMode.externalApplication),
+        );
+        return;
+      }
       if (_paymentMethod == 'card' &&
           !(_formKey.currentState?.validate() ?? false)) {
         return;
@@ -878,15 +896,49 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
 
   void _returnToPaymentMethods() {
     _paymentDeadlineTimer?.cancel();
+    _midtransPollTimer?.cancel();
     setState(() {
       _paymentDeadlineUtc = null;
+      _midtransCharge = null;
       _step = 3;
     });
     _stageEntranceController.forward(from: 0);
   }
 
+  Future<void> _initiateMidtransCharge() async {
+    if (_paymentMethod == 'cash' || _amountDue <= 0) return;
+    final charge = await _midtransService.createTransaction(
+      referenceType: 'appointment',
+      paymentMethod: _paymentMethod,
+      grossAmount: _amountDue,
+      customerName: _nameController.text.trim(),
+      customerEmail: _service.client.auth.currentUser?.email,
+      customerPhone: _phoneController.text.trim(),
+      itemName: 'Kedota Physiotherapy (${_sessionCount ?? 1} Sesi)',
+    );
+    if (!mounted || !charge.created) return;
+    setState(() {
+      _midtransCharge = charge;
+      if (charge.expiredAt != null) {
+        _paymentDeadlineUtc = charge.expiredAt!.toUtc();
+      }
+    });
+    if (charge.orderId != null) {
+      _midtransPollTimer?.cancel();
+      _midtransPollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+        final status = await _midtransService.checkStatus(charge.orderId!);
+        if (!mounted || status == null) return;
+        if (status.paid) {
+          _midtransPollTimer?.cancel();
+          await _saveReservation();
+        }
+      });
+    }
+  }
+
   Future<void> _saveReservation() async {
     _paymentDeadlineTimer?.cancel();
+    _midtransPollTimer?.cancel();
     final user = _service.client.auth.currentUser;
     if (user == null) return;
     final appointmentDate = _appointmentDate!;
@@ -4064,13 +4116,23 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     style: const TextStyle(color: _muted, fontSize: 10),
   );
 
-  Widget _buildQrVisual() => Container(
-    width: 260,
-    height: 260,
-    color: Colors.white,
-    padding: const EdgeInsets.all(14),
-    child: const CustomPaint(painter: _QrisPatternPainter()),
-  );
+  Widget _buildQrVisual() {
+    final qrString = _midtransCharge?.qrString;
+    return Container(
+      width: 260,
+      height: 260,
+      color: Colors.white,
+      padding: const EdgeInsets.all(14),
+      child: qrString != null && qrString.isNotEmpty
+          ? QrImageView(
+              data: qrString,
+              version: QrVersions.auto,
+              size: 232,
+              backgroundColor: Colors.white,
+            )
+          : const CustomPaint(painter: _QrisPatternPainter()),
+    );
+  }
 
   Future<void> _downloadQr() async {
     if (_isPaymentDeadlineExpired || _downloadingQr) return;
@@ -4237,14 +4299,18 @@ class _ReservationFlowScreenState extends State<ReservationFlowScreen>
     t(context, 'reservationBankStep3'),
   ];
 
-  String get _bankAccountDisplay => switch (_paymentMethod) {
-    'bca' => '1234 5678 9012 3456',
-    'bni' => '9876 5432 1098 7654',
-    'bri' => '4567 8901 2345 6789',
-    'mandiri' => '6543 2109 8765 4321',
-    'permata' => '3210 9876 5432 1098',
-    _ => '8808 1234 5678 9012',
-  };
+  String get _bankAccountDisplay {
+    final realVa = _midtransCharge?.vaNumber;
+    if (realVa != null && realVa.isNotEmpty) return realVa;
+    return switch (_paymentMethod) {
+      'bca' => '1234 5678 9012 3456',
+      'bni' => '9876 5432 1098 7654',
+      'bri' => '4567 8901 2345 6789',
+      'mandiri' => '6543 2109 8765 4321',
+      'permata' => '3210 9876 5432 1098',
+      _ => '8808 1234 5678 9012',
+    };
+  }
 
   String get _bankAppInstructionTitle => switch (_paymentMethod) {
     'bca' => t(context, 'reservationBankMbca'),

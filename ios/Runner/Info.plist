@@ -57,6 +57,8 @@
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
+	<key>UIRequiresFullScreen</key>
+	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -64,22 +66,17 @@
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Aplikasi Kedota Physiotherapy membutuhkan akses kamera untuk mengambil foto profil.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Aplikasi Kedota Physiotherapy membutuhkan akses galeri foto untuk memilih foto profil Anda.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Aplikasi Kedota Physiotherapy membutuhkan lokasi untuk menentukan alamat reservasi Anda.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Aplikasi Kedota Physiotherapy menggunakan Face ID untuk memverifikasi PIN.</string>
 	<key>NSUserNotificationUsageDescription</key>
 	<string>Aplikasi Kedota Physiotherapy membutuhkan izin notifikasi untuk mengirimkan pengingat jadwal terapi dan informasi penting lainnya.</string>
-	<key>NSCalendarsUsageDescription</key>
-	<string>Aplikasi Kedota Physiotherapy membutuhkan akses kalender untuk menyimpan jadwal terapi Anda.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Aplikasi Kedota Physiotherapy membutuhkan akses kalender untuk menyimpan jadwal terapi Anda.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

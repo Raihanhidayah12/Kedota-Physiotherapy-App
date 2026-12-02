@@ -202,7 +202,7 @@ class _SignInScreenState extends State<SignInScreen> {
       CustomBottomSheet.show(
         context,
         type: BottomSheetType.error,
-        title: t(context, 'googleSignInFailed'),
+        title: t(context, 'signInFailedTitle'),
         subtitle: '${t(context, 'appleSignInFailed')}: $e',
         singleButtonText: t(context, 'closeBtn'),
         onSinglePressed: () => Navigator.of(context).pop(),

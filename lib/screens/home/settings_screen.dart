@@ -56,7 +56,10 @@ class SettingsScreen extends StatelessWidget {
 
 // ─── SettingsBody ─────────────────────────────────────────────────────────────
 class SettingsBody extends StatefulWidget {
-  const SettingsBody({super.key});
+  const SettingsBody({super.key, this.onDeleteAccount});
+
+  @visibleForTesting
+  final Future<void> Function()? onDeleteAccount;
 
   @override
   State<SettingsBody> createState() => _SettingsBodyState();
@@ -73,6 +76,7 @@ class _SettingsBodyState extends State<SettingsBody>
   String _medicalCode = '-';
   bool _hidePhone = true;
   bool _biometricEnabled = false;
+  bool _deletingAccount = false;
   int _changePinCooldownSeconds = 0;
   Timer? _changePinTimer;
 
@@ -531,26 +535,155 @@ class _SettingsBodyState extends State<SettingsBody>
     );
   }
 
+  Future<void> _clearLocalSessionState() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Hapus biometric hanya saat logout/hapus akun eksplisit.
+    final boundPhone = await AppLockService.getBoundPhone();
+    final logoutPhone = boundPhone?.trim().isNotEmpty == true
+        ? boundPhone!.trim()
+        : (_phone == '-' ? '' : _phone.trim());
+    await AppLockService.disableBiometricForPhone(logoutPhone);
+
+    // Clear phone number agar tidak ada binding dengan user lain.
+    await prefs.remove('user_phone');
+    await AppLockService.clearUserPhone();
+    await AppLockService.unlock(); // Unlock agar tidak stuck
+  }
+
   Future<void> _doLogout() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      // Hapus biometric hanya saat logout eksplisit, untuk akun yang sedang keluar.
-      final boundPhone = await AppLockService.getBoundPhone();
-      final logoutPhone = boundPhone?.trim().isNotEmpty == true
-          ? boundPhone!.trim()
-          : (_phone == '-' ? '' : _phone.trim());
-      await AppLockService.disableBiometricForPhone(logoutPhone);
-
-      // Clear phone number agar tidak ada binding dengan user lain.
-      await prefs.remove('user_phone');
-      await AppLockService.clearUserPhone();
-      await AppLockService.unlock(); // Unlock saat logout agar tidak stuck
-
+      await _clearLocalSessionState();
       await SupabaseAuthService().signOut();
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
     } catch (e) {
       debugPrint('Logout error: $e');
+    }
+  }
+
+  void _confirmDeleteAccount() {
+    if (_deletingAccount) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFECEB),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.delete_forever_rounded,
+                color: Color(0xFFD94F45),
+                size: 26,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              t(ctx, 'deleteAccountTitle'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: _ink,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              t(ctx, 'deleteAccountDesc'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: _ink3, height: 1.5),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: _c300),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: Text(
+                      t(ctx, 'cancel'),
+                      style: const TextStyle(
+                        color: _c700,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _doDeleteAccount();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFD94F45),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      elevation: 0,
+                    ),
+                    child: Text(
+                      t(ctx, 'deleteAccountConfirm'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _doDeleteAccount() async {
+    if (_deletingAccount) return;
+    setState(() => _deletingAccount = true);
+    try {
+      final deleter =
+          widget.onDeleteAccount ?? () => SupabaseAuthService().deleteAccount();
+      await deleter();
+      await _clearLocalSessionState();
+      if (!mounted) return;
+      showAppSnackBar(
+        context,
+        t(context, 'deleteAccountSuccess'),
+        type: AppSnackBarType.success,
+      );
+      Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
+    } catch (e) {
+      debugPrint('Delete account error: $e');
+      if (!mounted) return;
+      showAppSnackBar(
+        context,
+        t(context, 'deleteAccountFailed'),
+        type: AppSnackBarType.error,
+      );
+    } finally {
+      if (mounted) setState(() => _deletingAccount = false);
     }
   }
 
@@ -601,6 +734,8 @@ class _SettingsBodyState extends State<SettingsBody>
                     ),
                     _buildDivider(),
                     _buildChangePinItem(),
+                    _buildDivider(),
+                    _buildDeleteAccountItem(),
                   ]),
                   const SizedBox(height: 24),
 
@@ -1247,6 +1382,49 @@ class _SettingsBodyState extends State<SettingsBody>
       },
     );
   }
+
+  Widget _buildDeleteAccountItem() => InkWell(
+    onTap: _deletingAccount ? null : _confirmDeleteAccount,
+    borderRadius: BorderRadius.circular(16),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.delete_outline_rounded,
+            color: Color(0xFFD94F45),
+            size: 22,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              t(context, 'menuDeleteAccount'),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFFD94F45),
+              ),
+            ),
+          ),
+          if (_deletingAccount)
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFFD94F45),
+              ),
+            )
+          else
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: Color(0xFFD94F45),
+            ),
+        ],
+      ),
+    ),
+  );
 
   // ── Logout card ───────────────────────────────────────────────────────────
   Widget _buildLogoutCard() => Container(

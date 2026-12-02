@@ -181,13 +181,18 @@ class SupabaseAuthService {
     dio.interceptors.add(RestCryptoInterceptor());
     dio.options.headers['apikey'] = _supabasePublishableKey;
     dio.options.headers['Content-Type'] = 'application/json';
-    final supabaseUrl =
-        dotenv.env['SUPABASE_URL'] ??
-        const String.fromEnvironment(
-          'SUPABASE_URL',
-          defaultValue: 'https://wwmctqhbqpsbkyxkeaqv.supabase.co',
-        );
-    return SupabaseApiClient(dio, baseUrl: '$supabaseUrl/rest/v1');
+    return SupabaseApiClient(dio, baseUrl: '$_supabaseUrl/rest/v1');
+  }
+
+  String get _supabaseUrl {
+    final envUrl = dotenv.isInitialized ? dotenv.env['SUPABASE_URL'] : null;
+    final raw = (envUrl != null && envUrl.trim().isNotEmpty)
+        ? envUrl
+        : const String.fromEnvironment(
+            'SUPABASE_URL',
+            defaultValue: 'https://wwmctqhbqpsbkyxkeaqv.supabase.co',
+          );
+    return raw.trim().replaceFirst(RegExp(r'/+$'), '');
   }
 
   String buildEmailFromPhone(String phone) {
@@ -469,15 +474,34 @@ class SupabaseAuthService {
     }
   }
 
+  String get _googleIosClientId {
+    final envKey = dotenv.isInitialized
+        ? dotenv.env['GOOGLE_IOS_CLIENT_ID']
+        : null;
+    if (envKey != null && envKey.trim().isNotEmpty) {
+      return envKey.trim();
+    }
+    return const String.fromEnvironment('GOOGLE_IOS_CLIENT_ID').trim();
+  }
+
   Future<void> signInWithGoogle({String? redirectTo}) async {
     try {
-      if (!kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.android ||
-              defaultTargetPlatform == TargetPlatform.iOS)) {
+      final isAndroid =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+      final iosClientId = isIos ? _googleIosClientId : '';
+
+      // On iOS, google_sign_in requires an iOS OAuth client ID (GIDClientID in
+      // Info.plist or clientId here); without it, skip straight to Supabase OAuth
+      // so the native SDK does not throw an NSInvalidArgumentException.
+      if (isAndroid || (isIos && iosClientId.isNotEmpty)) {
         try {
           const webClientId =
               '1070539718443-c8ukpkb6cde0h401nkc0j7v1g03err91.apps.googleusercontent.com';
-          final googleSignIn = GoogleSignIn(serverClientId: webClientId);
+          final googleSignIn = GoogleSignIn(
+            clientId: isIos ? iosClientId : null,
+            serverClientId: webClientId,
+          );
           // Sign out dulu agar dialog pilih akun selalu muncul
           await googleSignIn.signOut();
           final googleUser = await googleSignIn.signIn();
@@ -1472,6 +1496,48 @@ class SupabaseAuthService {
         method: 'POST',
         path: '/rest/v1/rpc/resolve_login_auth_email',
       );
+      rethrow;
+    }
+  }
+
+  Future<void> deleteAccount({Dio? dioOverride}) async {
+    final session = client.auth.currentSession;
+    final accessToken = session?.accessToken;
+    if (accessToken == null || accessToken.isEmpty) {
+      throw Exception('Not logged in');
+    }
+
+    final dio = dioOverride ?? Dio();
+    const path = '/functions/v1/delete-account';
+    try {
+      final response = await dio.post<dynamic>(
+        '$_supabaseUrl$path',
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'apikey': _supabasePublishableKey,
+            'Content-Type': 'application/json',
+          },
+          validateStatus: (_) => true,
+        ),
+      );
+      final statusCode = response.statusCode ?? 500;
+      if (statusCode != 200) {
+        if (statusCode >= 500 && statusCode <= 599) {
+          unawaited(
+            _errorLog.sendServerError(
+              method: 'POST',
+              path: path,
+              statusCode: statusCode,
+              message: response.data?.toString(),
+            ),
+          );
+        }
+        throw Exception('Account deletion failed ($statusCode)');
+      }
+      await signOut();
+    } catch (error) {
+      _errorLog.logIfUnknownServerError(error, method: 'POST', path: path);
       rethrow;
     }
   }

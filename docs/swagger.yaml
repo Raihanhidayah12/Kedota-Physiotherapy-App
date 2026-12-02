@@ -33,14 +33,16 @@ info:
     membatasi `SELECT` langsung ke `authenticated` owner (`auth.uid()`). Cek
     pendaftaran akun pra-login, verifikasi tanggal lahir/PIN, Google linking,
     dan ketersediaan slot jadwal dijalankan lewat `SECURITY DEFINER` RPCs tanpa
-    mengekspos PII.
+    mengekspos PII. Tabel `public.otp_codes` hanya dapat diakses oleh
+    `service_role` (nol akses REST `anon`/`authenticated`), sedangkan
+    `public.payment_transactions` membatasi `SELECT` ke `auth.uid() = user_id`.
 
 
     Dokumentasi ini mencakup:
 
     - Seluruh metode HTTP: **GET, POST, PATCH, PUT, DELETE**.
 
-    - Seluruh 10 tabel database Supabase beserta kolom & relasinya:
+    - Seluruh 12 tabel database Supabase beserta kolom & relasinya:
       - `profiles` (21 kolom)
       - `appointments` (39 kolom)
       - `error_logs` (8 kolom)
@@ -51,17 +53,22 @@ info:
       - `reward_point_events` (7 kolom)
       - `chat_conversations` (6 kolom)
       - `chat_messages` (9 kolom)
+      - `otp_codes` (10 kolom, internal `service_role` only)
+      - `payment_transactions` (20 kolom)
       - `storage.objects` (`profile-photos` bucket)
     - Stored Procedures (RPC PostgreSQL): Appointment Lifecycle
     (`expire_overdue_appointments`, `reschedule_appointment`,
     `settle_appointment_payment`), RLS Auth/Privacy & Slot Checks (9 RPCs),
-    Reward/Voucher/Referral (6 RPCs), dan Membership VIP (2 RPCs).
+    Reward/Voucher/Referral (6 RPCs), dan Membership VIP (3 RPCs termasuk
+    `activate_paid_membership` internal `service_role`).
 
-    - Supabase Edge Functions: `update-pin` (AES-256-CBC + HMAC-SHA256),
-    `ai-chat` (AES-256-CBC + HMAC-SHA256 gateway ke AI), dan `client-error-log`.
+    - Supabase Edge Functions (9 functions aktif): `update-pin`, `ai-chat`,
+    `client-error-log`, `delete-account`, `send-otp` (WhatsApp primary + SMS
+    fallback resmi), `verify-otp`, `midtrans-create-transaction`,
+    `midtrans-webhook`, dan `midtrans-status`.
 
-    - Supabase Auth Service endpoints (OAuth Google/Apple, SMS/WhatsApp/Email
-    OTP, Email/PIN Password).
+    - Supabase Auth Service endpoints (OAuth Google/Apple, OTP Auth, Email/PIN
+    Password).
 servers:
   - url: https://{projectRef}.supabase.co
     description: Supabase Cloud Production Server (konfigurasi SUPABASE_URL di .env)
@@ -143,8 +150,13 @@ tags:
   - name: "Storage: Profile Photos"
     description: Supabase Storage API untuk upload, unduh, dan hapus foto profil pengguna.
   - name: "System: Edge Functions & Logging"
-    description: Edge Functions terenkripsi (AES-256-CBC + HMAC-SHA256) dan logging
-      otomatis server error 5xx dari aplikasi Flutter.
+    description: Edge Functions terenkripsi (AES-256-CBC + HMAC-SHA256), OTP
+      server-side (WhatsApp/SMS), penghapusan akun mandiri, dan logging error
+      5xx dari aplikasi Flutter.
+  - name: "Payment Gateway: Midtrans"
+    description: Integrasi Midtrans Core API (QRIS, GoPay, ShopeePay, Virtual
+      Account Bank) & Snap (OVO, Kartu), verifikasi webhook SHA-512, polling
+      status transaksi, dan pencatatan `payment_transactions`.
 paths:
   /auth/v1/token:
     post:
@@ -1060,6 +1072,271 @@ paths:
           description: Authorization header / token tidak valid.
         "429":
           description: Rate limit logging client terlampaui.
+  /functions/v1/delete-account:
+    post:
+      tags:
+        - "Screen: Settings & Profile"
+        - "System: Edge Functions & Logging"
+      summary: "Edge Function: Permanent Account Deletion"
+      description: >-
+        Menghapus akun pengguna secara permanen sesuai syarat Apple App Store
+        Guideline 5.1.1(v) & Google Play User Data Policy.
+
+        Alur sisi server:
+
+        1. Validasi JWT user aktif dari header `Authorization: Bearer <token>`.
+
+        2. Hapus foto profil pengguna di bucket `profile-photos/{user_id}/*`
+        (best-effort cleanup).
+
+        3. Hapus user pada `auth.users` melalui Admin API (`deleteUser`), yang
+        memicu cascade delete ke `profiles`, `appointments`, `user_memberships`,
+        `user_vouchers`, `reward_point_events`, `chat_conversations`,
+        `chat_messages`, dan `payment_transactions`.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: Akun berhasil dihapus secara permanen.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+        "401":
+          description: Token JWT tidak ditemukan atau tidak valid.
+        "500":
+          description: Gagal menghapus akun pada Auth Admin API.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EdgeFunctionErrorResponse"
+        "503":
+          description: Konfigurasi server Supabase tidak lengkap.
+  /functions/v1/send-otp:
+    post:
+      tags:
+        - "Screen: OTP Verification"
+        - "Screen: PIN Verification & Forgot PIN"
+        - "Screen: Change Contact"
+        - "System: Edge Functions & Logging"
+      summary: "Edge Function: Send OTP via WhatsApp (Primary) / SMS (Fallback)"
+      description: >-
+        Mengirimkan kode OTP 4–6 digit melalui **WhatsApp** (Meta WhatsApp Cloud
+        API atau gateway HTTP) sebagai saluran utama, dengan cadangan resmi
+        **SMS** (Twilio atau gateway SMS HTTP).
+
+        Mendukung mode `channel`: `auto` (WhatsApp lalu fallback SMS bila
+        WhatsApp gagal), `whatsapp`, atau `sms`.
+
+        Dilengkapi rate limiting (`45 detik` cooldown antar kirim dan maks `5
+        kirim / 15 menit` per nomor + purpose), hash SHA-256 ke tabel
+        `public.otp_codes` (berlaku `300 detik`), serta bypass
+        `OTP_DEMO_PHONE`/`OTP_DEMO_CODE` untuk reviewer App Store / Play Store.
+
+        Jika belum ada secret provider WhatsApp maupun SMS yang dikonfigurasi,
+        mengembalikan HTTP `503` `{ error: "otp_provider_not_configured" }`
+        sehingga client dapat fallback ke mode demo lokal.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EdgeSendOtpRequest"
+      responses:
+        "200":
+          description: OTP berhasil dikirim ke saluran WhatsApp atau SMS.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EdgeSendOtpResponse"
+        "400":
+          description: Nomor HP Indonesia tidak valid atau channel tidak didukung
+            (`invalid_phone` / `invalid_channel`).
+        "429":
+          description: Cooldown 45 detik aktif atau batas 5 permintaan/15 menit terlampaui
+            (menyertakan header `Retry-After`).
+        "502":
+          description: Provider WhatsApp/SMS mengembalikan kegagalan pengiriman
+            (`otp_delivery_failed`).
+        "503":
+          description: Provider OTP belum dikonfigurasi (`otp_provider_not_configured`).
+  /functions/v1/verify-otp:
+    post:
+      tags:
+        - "Screen: OTP Verification"
+        - "Screen: PIN Verification & Forgot PIN"
+        - "Screen: Change Contact"
+        - "System: Edge Functions & Logging"
+      summary: "Edge Function: Verify Server-Side OTP"
+      description: >-
+        Memvalidasi kode OTP 4–6 digit terhadap hash SHA-256 aktif di
+        `public.otp_codes` secara constant-time comparison.
+
+        Maksimal 3 percobaan salah (`max_attempts = 3`), kedaluwarsa 5 menit,
+        dan otomatis menandai `consumed_at` ketika cocok. Mendukung
+        `OTP_DEMO_PHONE`/`OTP_DEMO_CODE` dan mengembalikan `503`
+        `otp_provider_not_configured` saat secret provider belum diisi.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EdgeVerifyOtpRequest"
+      responses:
+        "200":
+          description: Kode OTP valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EdgeVerifyOtpResponse"
+        "400":
+          description: Input tidak valid, OTP tidak ditemukan, kedaluwarsa, atau kode
+            salah (`invalid_otp` dengan `attempts_remaining`).
+        "429":
+          description: Terlalu banyak percobaan gagal (`too_many_attempts`).
+        "503":
+          description: Provider OTP belum dikonfigurasi (`otp_provider_not_configured`).
+  /functions/v1/midtrans-create-transaction:
+    post:
+      tags:
+        - "Screen: Reservation Flow"
+        - "Screen: Settle Payment"
+        - "Screen: Membership VIP"
+        - "Payment Gateway: Midtrans"
+      summary: "Edge Function: Create Midtrans Transaction (Core API & Snap)"
+      description: >-
+        Membuat transaksi pembayaran Midtrans untuk reservasi janji temu
+        (`appointment`), pelunasan DP (`settlement`), atau aktivasi VIP
+        Membership (`membership`), lalu menyimpan record ke
+        `public.payment_transactions`.
+
+        - **Core API (`/v2/charge`)**: `qris` (mengembalikan `qr_string`),
+        `gopay`, `shopeepay` (mengembalikan `deeplink_url` / QR), serta Virtual
+        Account `bca`, `bni`, `bri`, `permata`, dan `mandiri` (echannel biller +
+        bill key).
+
+        - **Snap API**: `ovo`, `card`, atau metode lainnya (mengembalikan
+        `snap_token` dan `snap_redirect_url`).
+
+        Jika secret `MIDTRANS_SERVER_KEY` belum disetel, mengembalikan HTTP
+        `503` `{ error: "midtrans_not_configured" }` agar aplikasi tetap bisa
+        berjalan dengan mode demo lokal.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MidtransCreateTransactionRequest"
+      responses:
+        "200":
+          description: Transaksi Midtrans berhasil dibuat dan tersimpan sebagai `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MidtransCreateTransactionResponse"
+        "400":
+          description: Parameter `reference_type` atau `gross_amount` tidak valid.
+        "401":
+          description: Token JWT pengguna tidak valid.
+        "502":
+          description: Gateway Midtrans menolak pembuatan charge/snap transaction.
+        "503":
+          description: Secret `MIDTRANS_SERVER_KEY` belum dikonfigurasi
+            (`midtrans_not_configured`).
+  /functions/v1/midtrans-webhook:
+    post:
+      tags:
+        - "Payment Gateway: Midtrans"
+        - "System: Edge Functions & Logging"
+      summary: "Edge Function: Midtrans Payment Notification Webhook"
+      description: >-
+        Menerima HTTP notification dari server Midtrans, memverifikasi
+        `signature_key = SHA512(order_id + status_code + gross_amount +
+        MIDTRANS_SERVER_KEY)`, memperbarui status pada
+        `public.payment_transactions`, dan saat status menjadi
+        `settlement`/`capture` otomatis menjalankan efek bisnis:
+
+        - `appointment` -> update `appointments.payment_status` (lunas / DP
+        paid) dan `paid_at`.
+
+        - `settlement` -> memanggil pelunasan sisa DP pada `appointments`.
+
+        - `membership` -> memanggil RPC `public.activate_paid_membership`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MidtransWebhookRequest"
+      responses:
+        "200":
+          description: Webhook terverifikasi dan diproses.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: settlement
+        "400":
+          description: Payload webhook tidak lengkap.
+        "403":
+          description: Signature SHA-512 tidak valid (`invalid_signature`).
+        "404":
+          description: Order ID tidak ditemukan pada `payment_transactions`.
+        "503":
+          description: "`MIDTRANS_SERVER_KEY` belum dikonfigurasi."
+  /functions/v1/midtrans-status:
+    post:
+      tags:
+        - "Screen: Reservation Flow"
+        - "Screen: Settle Payment"
+        - "Screen: Membership VIP"
+        - "Payment Gateway: Midtrans"
+      summary: "Edge Function: Sync & Check Midtrans Order Status"
+      description: Mengecek status terbaru `order_id` milik user aktif. Jika status di
+        `payment_transactions` masih `pending` dan `MIDTRANS_SERVER_KEY`
+        tersedia, fungsi melakukan sinkronisasi langsung ke Midtrans `GET
+        /v2/{order_id}/status` serta menerapkan settlement otomatis apabila
+        sudah terbayar.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MidtransStatusRequest"
+      responses:
+        "200":
+          description: Status transaksi saat ini.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MidtransStatusResponse"
+        "400":
+          description: "`order_id` wajib diisi."
+        "401":
+          description: Token JWT tidak valid.
+        "404":
+          description: Order tidak ditemukan untuk user aktif.
   /rest/v1/error_logs:
     get:
       tags:
@@ -1421,6 +1698,47 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ChatMessage"
+  /rest/v1/payment_transactions:
+    get:
+      tags:
+        - "Payment Gateway: Midtrans"
+        - "Screen: Reservation Flow"
+        - "Screen: Settle Payment"
+        - "Screen: Membership VIP"
+      summary: GET Payment Transactions (Riwayat Transaksi Midtrans User)
+      description: "Mengambil daftar transaksi pembayaran milik user aktif (`user_id =
+        auth.uid()`) dari `public.payment_transactions` (RLS `SELECT`
+        owner-only). Catatan: tabel `public.otp_codes` hanya diakses secara
+        internal oleh `service_role` dan tidak memiliki akses REST untuk
+        `anon`/`authenticated`."
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: order_id
+          in: query
+          schema:
+            type: string
+            example: eq.KDT-1764700000000-AB12CD34
+        - name: order
+          in: query
+          schema:
+            type: string
+            example: created_at.desc
+        - name: select
+          in: query
+          schema:
+            type: string
+            default: order_id,reference_type,reference_id,payment_method,gross_amount,status,payment_type,expired_at,paid_at,created_at
+      responses:
+        "200":
+          description: Daftar transaksi pembayaran Midtrans milik pengguna.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentTransaction"
   /rest/v1/rpc/check_phone_account_status:
     post:
       tags:
@@ -2034,6 +2352,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MembershipSummary"
+  /rest/v1/rpc/activate_paid_membership:
+    post:
+      tags:
+        - "Screen: Membership VIP"
+        - "Payment Gateway: Midtrans"
+      summary: "RPC (service_role): Activate Paid Membership After Midtrans Settlement"
+      description: Mengaktifkan langganan Kedota Care VIP untuk `p_user_id` setelah
+        pembayaran Midtrans berstatus `settlement`/`capture`. Dipanggil oleh
+        Edge Function `midtrans-webhook` atau `midtrans-status` menggunakan
+        `service_role` (akses `anon` dan `authenticated` dicabut).
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivatePaidMembershipRpcRequest"
+      responses:
+        "204":
+          description: Membership berhasil diaktifkan dan voucher siklus 1 disinkronkan.
+        "401":
+          description: Ditolak bila dipanggil tanpa `service_role` key.
 components:
   securitySchemes:
     BearerAuth:
@@ -3740,3 +4082,349 @@ components:
         created_at:
           type: string
           format: date-time
+    OtpCodeRecord:
+      type: object
+      description: Baris tabel `public.otp_codes` (10 Kolom, akses internal
+        `service_role` only untuk `send-otp` & `verify-otp`).
+      properties:
+        id:
+          type: string
+          format: uuid
+        phone:
+          type: string
+          example: "+6281234567890"
+        channel:
+          type: string
+          enum:
+            - whatsapp
+            - sms
+          default: whatsapp
+        purpose:
+          type: string
+          default: login
+          example: login
+        code_hash:
+          type: string
+          description: SHA-256 hex digest dari phone:purpose:code
+        attempts:
+          type: integer
+          default: 0
+        max_attempts:
+          type: integer
+          default: 3
+        expires_at:
+          type: string
+          format: date-time
+        consumed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    PaymentTransaction:
+      type: object
+      description: Baris tabel `public.payment_transactions` (20 Kolom).
+      properties:
+        order_id:
+          type: string
+          example: KDT-1764700000000-AB12CD34
+        user_id:
+          type: string
+          format: uuid
+        reference_type:
+          type: string
+          enum:
+            - appointment
+            - settlement
+            - membership
+        reference_id:
+          type: string
+          nullable: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        payment_method:
+          type: string
+          example: qris
+        gross_amount:
+          type: integer
+          format: int64
+          example: 250000
+        status:
+          type: string
+          enum:
+            - pending
+            - settlement
+            - capture
+            - expire
+            - cancel
+            - deny
+            - refund
+            - failure
+          default: pending
+        midtrans_transaction_id:
+          type: string
+          nullable: true
+        payment_type:
+          type: string
+          nullable: true
+          example: qris
+        qr_string:
+          type: string
+          nullable: true
+        va_number:
+          type: string
+          nullable: true
+        bank_code:
+          type: string
+          nullable: true
+          example: BCA
+        deeplink_url:
+          type: string
+          nullable: true
+        snap_token:
+          type: string
+          nullable: true
+        snap_redirect_url:
+          type: string
+          nullable: true
+        expired_at:
+          type: string
+          format: date-time
+          nullable: true
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+        raw_notification:
+          type: object
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    EdgeSendOtpRequest:
+      type: object
+      required:
+        - phone
+      properties:
+        phone:
+          type: string
+          example: "081234567890"
+        channel:
+          type: string
+          enum:
+            - auto
+            - whatsapp
+            - sms
+          default: auto
+        purpose:
+          type: string
+          default: login
+          example: login
+        digits:
+          type: integer
+          enum:
+            - 4
+            - 6
+          default: 4
+    EdgeSendOtpResponse:
+      type: object
+      properties:
+        sent:
+          type: boolean
+          example: true
+        channel:
+          type: string
+          enum:
+            - whatsapp
+            - sms
+          example: whatsapp
+        fallback_used:
+          type: boolean
+          example: false
+        expires_in:
+          type: integer
+          example: 300
+        demo:
+          type: boolean
+          nullable: true
+    EdgeVerifyOtpRequest:
+      type: object
+      required:
+        - phone
+        - code
+      properties:
+        phone:
+          type: string
+          example: "081234567890"
+        code:
+          type: string
+          pattern: ^[0-9]{4,6}$
+          example: "1234"
+        purpose:
+          type: string
+          default: login
+          example: login
+    EdgeVerifyOtpResponse:
+      type: object
+      properties:
+        verified:
+          type: boolean
+          example: true
+        demo:
+          type: boolean
+          nullable: true
+    MidtransCreateTransactionRequest:
+      type: object
+      required:
+        - payment_method
+        - gross_amount
+      properties:
+        reference_type:
+          type: string
+          enum:
+            - appointment
+            - settlement
+            - membership
+          default: appointment
+        reference_id:
+          type: string
+          nullable: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        payment_method:
+          type: string
+          enum:
+            - qris
+            - gopay
+            - shopeepay
+            - bca
+            - bni
+            - bri
+            - permata
+            - mandiri
+            - ovo
+            - card
+          example: qris
+        gross_amount:
+          type: integer
+          minimum: 1
+          example: 250000
+        customer_name:
+          type: string
+          example: Budi Santoso
+        customer_email:
+          type: string
+          format: email
+          example: budi@kedota.com
+        customer_phone:
+          type: string
+          example: "+6281234567890"
+        item_name:
+          type: string
+          example: Kedota Physiotherapy
+    MidtransCreateTransactionResponse:
+      type: object
+      properties:
+        order_id:
+          type: string
+          example: KDT-1764700000000-AB12CD34
+        payment_type:
+          type: string
+          example: qris
+        status:
+          type: string
+          example: pending
+        qr_string:
+          type: string
+          nullable: true
+        va_number:
+          type: string
+          nullable: true
+        bank_code:
+          type: string
+          nullable: true
+        deeplink_url:
+          type: string
+          nullable: true
+        snap_token:
+          type: string
+          nullable: true
+        snap_redirect_url:
+          type: string
+          nullable: true
+        expired_at:
+          type: string
+          format: date-time
+          nullable: true
+    MidtransWebhookRequest:
+      type: object
+      required:
+        - order_id
+        - status_code
+        - gross_amount
+        - signature_key
+      properties:
+        order_id:
+          type: string
+          example: KDT-1764700000000-AB12CD34
+        status_code:
+          type: string
+          example: "200"
+        gross_amount:
+          type: string
+          example: "250000.00"
+        signature_key:
+          type: string
+          description: SHA-512 hex dari order_id + status_code + gross_amount + ServerKey
+        transaction_status:
+          type: string
+          example: settlement
+        fraud_status:
+          type: string
+          nullable: true
+          example: accept
+        transaction_id:
+          type: string
+          nullable: true
+        payment_type:
+          type: string
+          nullable: true
+          example: qris
+    MidtransStatusRequest:
+      type: object
+      required:
+        - order_id
+      properties:
+        order_id:
+          type: string
+          example: KDT-1764700000000-AB12CD34
+    MidtransStatusResponse:
+      type: object
+      properties:
+        order_id:
+          type: string
+          example: KDT-1764700000000-AB12CD34
+        status:
+          type: string
+          example: settlement
+        paid:
+          type: boolean
+          example: true
+    ActivatePaidMembershipRpcRequest:
+      type: object
+      required:
+        - p_user_id
+        - p_payment_method
+      properties:
+        p_user_id:
+          type: string
+          format: uuid
+        p_payment_method:
+          type: string
+          example: qris
+        p_plan_code:
+          type: string
+          default: kedota_care_vip
+          example: kedota_care_vip
