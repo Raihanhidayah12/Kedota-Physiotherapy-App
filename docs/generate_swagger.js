@@ -3206,7 +3206,8 @@ Hanya file JPEG dan PNG dengan ukuran maksimum 50MB yang diizinkan.`,
           conversation_id: { type: "string", format: "uuid", nullable: true },
           client_message_id: { type: "string", format: "uuid", description: "UUID v4 idempotensi per pesan user" },
           message: { type: "string", maxLength: 1000, example: "Jadwal fisioterapi saya kapan ya?" },
-          language: { type: "string", enum: ["id", "en"], default: "id" }
+          language: { type: "string", enum: ["id", "en"], default: "id" },
+          format: { type: "string", enum: ["plain", "wa"], default: "plain", description: "Format balasan AI. `wa`: boleh memakai markup gaya WhatsApp (*tebal*, _miring_, ~coret~, `kode`, daftar `- `/`1. `, kutipan `> `) yang dirender aplikasi. Nilai lain atau kosong: teks polos (aplikasi versi lama)." }
         }
       },
 
@@ -3509,7 +3510,7 @@ Hanya file JPEG dan PNG dengan ukuran maksimum 50MB yang diizinkan.`,
           conversation_id: { type: "string", format: "uuid" },
           user_id: { type: "string", format: "uuid" },
           role: { type: "string", enum: ["user", "assistant", "cs"] },
-          content: { type: "string", maxLength: 4000 },
+          content: { type: "string", maxLength: 4000, description: "Teks pesan. Balasan `assistant` untuk klien yang mengirim `format: wa` dapat berisi markup gaya WhatsApp." },
           client_message_id: { type: "string", format: "uuid", nullable: true },
           reply_to_id: { type: "integer", format: "int64", nullable: true },
           metadata: {

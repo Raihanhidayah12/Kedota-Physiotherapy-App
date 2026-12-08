@@ -31,12 +31,16 @@ const SERVICE_TYPES = new Set(["Klinik", "Home Care"]);
 const CITIES = new Set(["Malang", "Surabaya", "Sidoarjo", "Surakarta", "Yogyakarta"]);
 
 type Language = "id" | "en";
+// "wa": the app renders WhatsApp-style markup (*bold*, _italic_, ~strike~).
+// Older app versions send nothing and keep getting plain text.
+type ReplyFormat = "plain" | "wa";
 
 type ChatInput = {
   conversationId: string | null;
   clientMessageId: string;
   message: string;
   language: Language;
+  replyFormat: ReplyFormat;
 };
 
 type ChatAction = {
@@ -95,6 +99,8 @@ function parseInput(body: unknown): ChatInput | { errors: string[] } {
     clientMessageId: (clientMessageId as string).toLowerCase(),
     message,
     language: language as Language,
+    // Unknown values fall back to plain text rather than failing the chat.
+    replyFormat: b.format === "wa" ? "wa" : "plain",
   };
 }
 
@@ -418,6 +424,7 @@ Deno.serve(async (req) => {
       conversation_id: conversationId,
       user: { id: user.id, first_name: firstName, language: input.language },
       message: messageText,
+      reply_format: input.replyFormat,
       now_wib: now.label,
       context: { upcoming_appointments: appointments },
     });

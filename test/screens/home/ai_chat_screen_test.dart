@@ -182,6 +182,62 @@ void main() {
     expect(find.text('Halo! Ada yang bisa dibantu?'), findsNothing);
   });
 
+  testWidgets('formats AI replies but shows patient text as typed', (
+    tester,
+  ) async {
+    final service = _FakeAiChatService(
+      [],
+      history: [
+        ChatMessage(
+          id: 1,
+          localId: 'a',
+          role: ChatRole.user,
+          content: 'Apa arti *tebal*?',
+          createdAt: DateTime(2026, 12, 8, 9),
+        ),
+        ChatMessage(
+          id: 2,
+          localId: 'server-2',
+          role: ChatRole.assistant,
+          content:
+              'Paket 3x sesi *Rp660.000*, harga lama ~Rp750.000~.\n'
+              'Cabang Home Care:\n- _Surabaya_\n- Sidoarjo',
+          createdAt: DateTime(2026, 12, 8, 9, 1),
+        ),
+      ],
+    );
+    await _pumpScreen(tester, service);
+
+    // The patient's own message keeps its asterisks.
+    expect(find.text('Apa arti *tebal*?'), findsOneWidget);
+
+    // The reply shows no markers, and each marked run has its style.
+    final paragraph = find.text(
+      'Paket 3x sesi Rp660.000, harga lama Rp750.000.\nCabang Home Care:',
+    );
+    expect(paragraph, findsOneWidget);
+    final spans = (tester.widget<Text>(paragraph).textSpan! as TextSpan)
+        .children!
+        .cast<TextSpan>();
+    TextStyle? styleOf(String text) =>
+        spans.firstWhere((span) => span.text == text).style;
+    expect(styleOf('Rp660.000')?.fontWeight, FontWeight.w700);
+    expect(
+      styleOf('Rp750.000')?.decoration,
+      TextDecoration.lineThrough,
+    );
+
+    // List items render with a bullet instead of "- ".
+    expect(find.text('•'), findsNWidgets(2));
+    expect(find.text('Sidoarjo'), findsOneWidget);
+    final surabaya = (tester.widget<Text>(find.text('Surabaya')).textSpan!
+            as TextSpan)
+        .children!
+        .single;
+    expect(surabaya.style?.fontStyle, FontStyle.italic);
+    expect(find.textContaining('*'), findsOneWidget);
+  });
+
   testWidgets('SupportScreen matches Figma layout and opens Virtual Assistant chat', (
     tester,
   ) async {

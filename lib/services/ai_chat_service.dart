@@ -58,6 +58,10 @@ class AiChatService {
   static const functionName = 'ai-chat';
   static const maxMessageLength = 1000;
 
+  /// Asks for replies in WhatsApp-style markup, which this app version
+  /// renders. Clients that omit it get plain text.
+  static const replyFormat = 'wa';
+
   /// Slightly longer than the Edge Function's own 45 s limit for n8n.
   static const requestTimeout = Duration(seconds: 55);
 
@@ -188,6 +192,7 @@ class AiChatService {
         'client_message_id': clientMessageId,
         'message': text,
         'language': language,
+        'format': replyFormat,
       }).timeout(requestTimeout);
     } on TimeoutException {
       throw const AiChatException(AiChatError.aiTimeout);

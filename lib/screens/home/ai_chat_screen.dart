@@ -7,6 +7,7 @@ import '../../l10n/app_language.dart';
 import '../../models/chat_message.dart';
 import '../../services/ai_chat_service.dart';
 import '../../widgets/custom_bottom_sheet.dart';
+import '../../widgets/formatted_chat_text.dart';
 import '../../widgets/staggered_reveal.dart';
 import 'reservation_flow_screen.dart';
 
@@ -15,6 +16,7 @@ const _tealLight = Color(0xFFD4F5F3);
 const _ink = Color(0xFF0E2C2F);
 const _muted = Color(0xFF6F8D91);
 const _danger = Color(0xFFC62828);
+const _bubbleText = TextStyle(color: _ink, fontSize: 13.5, height: 1.45);
 
 const _consentKey = 'ai_chat_consent_v1';
 const _whatsAppNumber = '6281645460939';
@@ -536,14 +538,16 @@ class _Bubble extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: SelectableText(
-                    message.content,
-                    style: const TextStyle(
-                      color: _ink,
-                      fontSize: 13.5,
-                      height: 1.45,
-                    ),
-                  ),
+                  // Only AI replies are formatted; what the patient typed
+                  // is shown exactly as written.
+                  child: message.role == ChatRole.assistant
+                      ? FormattedChatText(
+                          message.content,
+                          style: _bubbleText,
+                          accentColor: _teal,
+                          mutedColor: _muted,
+                        )
+                      : SelectableText(message.content, style: _bubbleText),
                 ),
               ),
               const SizedBox(height: 4),

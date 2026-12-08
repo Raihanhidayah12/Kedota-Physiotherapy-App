@@ -108,6 +108,7 @@ void main() {
         'client_message_id': _clientId,
         'message': 'Berapa harga 3x sesi?',
         'language': 'id',
+        'format': 'wa',
       });
       expect(reply.conversationId, _conversationId);
       expect(reply.handover, isFalse);

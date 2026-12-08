@@ -4573,6 +4573,15 @@
               "en"
             ],
             "default": "id"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "plain",
+              "wa"
+            ],
+            "default": "plain",
+            "description": "Format balasan AI. `wa`: boleh memakai markup gaya WhatsApp (*tebal*, _miring_, ~coret~, `kode`, daftar `- `/`1. `, kutipan `> `) yang dirender aplikasi. Nilai lain atau kosong: teks polos (aplikasi versi lama)."
           }
         }
       },
@@ -5403,7 +5412,8 @@
           },
           "content": {
             "type": "string",
-            "maxLength": 4000
+            "maxLength": 4000,
+            "description": "Teks pesan. Balasan `assistant` untuk klien yang mengirim `format: wa` dapat berisi markup gaya WhatsApp."
           },
           "client_message_id": {
             "type": "string",
